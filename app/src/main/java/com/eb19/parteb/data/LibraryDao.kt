@@ -1,0 +1,171 @@
+package com.eb19.parteb.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface LibraryDao {
+    @Query("SELECT COUNT(*) FROM songs")
+    fun observeSongCount(): Flow<Int>
+
+    @Query("SELECT * FROM library_metadata WHERE id = 'current'")
+    fun observeMetadata(): Flow<LibraryMetadataEntity?>
+
+    @Query("SELECT * FROM books ORDER BY name COLLATE NOCASE")
+    fun observeBooks(): Flow<List<BookEntity>>
+
+    @Query("SELECT * FROM instruments ORDER BY name COLLATE NOCASE")
+    fun observeInstruments(): Flow<List<InstrumentEntity>>
+
+    @Query(
+        """
+        SELECT songs.id, songs.title, book_songs.no AS bookNo
+        FROM songs
+        INNER JOIN book_songs ON songs.id = book_songs.songId
+        WHERE book_songs.bookId = :bookId
+        ORDER BY book_songs.no, songs.title COLLATE NOCASE
+        """
+    )
+    fun observeSongsForBook(bookId: String): Flow<List<SongListItem>>
+
+    @Query("SELECT id, title, NULL AS bookNo FROM songs ORDER BY title COLLATE NOCASE")
+    fun observeAllSongs(): Flow<List<SongListItem>>
+
+    @Query(
+        """
+        SELECT id, title, NULL AS bookNo
+        FROM songs
+        WHERE title LIKE '%' || :query || '%'
+        ORDER BY title COLLATE NOCASE
+        """
+    )
+    fun observeSearchSongs(query: String): Flow<List<SongListItem>>
+
+    @Query("SELECT * FROM songs WHERE id = :songId")
+    fun observeSong(songId: String): Flow<SongEntity?>
+
+    @Query(
+        """
+        SELECT parts.*, EXISTS(
+            SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
+        ) AS hasOverride
+        FROM parts
+        WHERE songId = :songId
+        ORDER BY instrumentName COLLATE NOCASE, voice COLLATE NOCASE
+        """
+    )
+    fun observePartsForSong(songId: String): Flow<List<PartWithInstrument>>
+
+    @Query(
+        """
+        SELECT parts.*, EXISTS(
+            SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
+        ) AS hasOverride
+        FROM parts
+        WHERE isAvailable = 0
+          AND (:instrumentId IS NULL OR instrumentId = :instrumentId)
+        ORDER BY instrumentName COLLATE NOCASE, songId COLLATE NOCASE, voice COLLATE NOCASE
+        """
+    )
+    fun observeMissingParts(instrumentId: String?): Flow<List<PartWithInstrument>>
+
+    @Query("SELECT * FROM parts WHERE id = :partId")
+    suspend fun getPart(partId: String): PartEntity?
+
+    @Query("SELECT * FROM pdf_files WHERE id = :id")
+    suspend fun getPdfFile(id: String): PdfFileEntity?
+
+    @Query("SELECT * FROM user_part_overrides WHERE partId = :partId")
+    suspend fun getOverride(partId: String): UserPartOverrideEntity?
+
+    @Query("SELECT * FROM parts WHERE pdfArchivePath = :archivePath")
+    suspend fun getPartsByArchivePath(archivePath: String): List<PartEntity>
+
+    @Query("SELECT * FROM parts WHERE expectedSha256 = :sha256")
+    suspend fun getPartsByExpectedSha(sha256: String): List<PartEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSongs(items: List<SongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBooks(items: List<BookEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertBookSongs(items: List<BookSongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertInstruments(items: List<InstrumentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertParts(items: List<PartEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPdfFiles(items: List<PdfFileEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMetadata(item: LibraryMetadataEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOverride(item: UserPartOverrideEntity)
+
+    @Query("DELETE FROM user_part_overrides WHERE partId = :partId")
+    suspend fun deleteOverride(partId: String)
+
+    @Query("UPDATE parts SET pdfFileId = :pdfFileId, pageCount = :pageCount, isAvailable = 1 WHERE id = :partId")
+    suspend fun markPartAvailable(partId: String, pdfFileId: String, pageCount: Int?)
+
+    @Query("DELETE FROM library_metadata")
+    suspend fun clearMetadata()
+
+    @Query("DELETE FROM user_part_overrides")
+    suspend fun clearOverrides()
+
+    @Query("DELETE FROM parts")
+    suspend fun clearParts()
+
+    @Query("DELETE FROM pdf_files")
+    suspend fun clearPdfFiles()
+
+    @Query("DELETE FROM book_songs")
+    suspend fun clearBookSongs()
+
+    @Query("DELETE FROM books")
+    suspend fun clearBooks()
+
+    @Query("DELETE FROM instruments")
+    suspend fun clearInstruments()
+
+    @Query("DELETE FROM songs")
+    suspend fun clearSongs()
+
+    @Transaction
+    suspend fun replaceCatalog(
+        metadata: LibraryMetadataEntity,
+        songs: List<SongEntity>,
+        books: List<BookEntity>,
+        bookSongs: List<BookSongEntity>,
+        instruments: List<InstrumentEntity>,
+        pdfFiles: List<PdfFileEntity>,
+        parts: List<PartEntity>,
+    ) {
+        clearOverrides()
+        clearParts()
+        clearPdfFiles()
+        clearBookSongs()
+        clearBooks()
+        clearInstruments()
+        clearSongs()
+        clearMetadata()
+        upsertMetadata(metadata)
+        upsertSongs(songs)
+        upsertBooks(books)
+        upsertBookSongs(bookSongs)
+        upsertInstruments(instruments)
+        upsertPdfFiles(pdfFiles)
+        upsertParts(parts)
+    }
+}

@@ -1,0 +1,266 @@
+package com.eb19.parteb.importer
+
+import android.content.Context
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import com.eb19.parteb.data.BookEntity
+import com.eb19.parteb.data.BookSongEntity
+import com.eb19.parteb.data.ImportSummary
+import com.eb19.parteb.data.InstrumentEntity
+import com.eb19.parteb.data.LibraryDao
+import com.eb19.parteb.data.LibraryMetadataEntity
+import com.eb19.parteb.data.PartEntity
+import com.eb19.parteb.data.PdfFileEntity
+import com.eb19.parteb.data.SongEntity
+import com.eb19.parteb.data.UserPartOverrideEntity
+import com.eb19.parteb.domain.normalizeVoice
+import com.eb19.parteb.domain.partId
+import com.eb19.parteb.domain.slugId
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.zip.ZipInputStream
+import org.json.JSONObject
+
+class ImportException(message: String) : IllegalArgumentException(message)
+
+class LibraryImporter(
+    private val context: Context,
+    private val dao: LibraryDao,
+) {
+    suspend fun importLibrary(uri: Uri): ImportSummary {
+        val staged = unzip(uri)
+        val manifestFile = staged["manifest.json"] ?: throw ImportException("manifest.json is missing")
+        val manifest = parseManifest(manifestFile.readText())
+        val pdfFiles = mutableListOf<PdfFileEntity>()
+        val finalParts = mutableListOf<PartEntity>()
+
+        for (part in manifest.parts) {
+            val stagedPdf = staged["pdfs/${part.pdfArchivePath}"]
+            if (stagedPdf == null) {
+                finalParts += part.toEntity(pdfFileId = null, pageCount = null, isAvailable = false)
+                continue
+            }
+            val actualSha = sha256(stagedPdf)
+            if (!actualSha.equals(part.sha256, ignoreCase = true)) {
+                throw ImportException("Hash mismatch for ${part.pdfArchivePath}")
+            }
+            val stored = copyPdfToInternal(stagedPdf)
+            val pdf = PdfFileEntity(
+                id = actualSha,
+                archivePath = part.pdfArchivePath,
+                sha256 = actualSha,
+                localPath = stored.absolutePath,
+            )
+            pdfFiles += pdf
+            finalParts += part.toEntity(pdfFileId = pdf.id, pageCount = pageCount(stored), isAvailable = true)
+        }
+
+        dao.replaceCatalog(
+            metadata = LibraryMetadataEntity(version = manifest.version, date = manifest.date),
+            songs = manifest.songs,
+            books = manifest.books,
+            bookSongs = manifest.bookSongs,
+            instruments = manifest.instruments,
+            pdfFiles = pdfFiles.distinctBy { it.id },
+            parts = finalParts,
+        )
+        return ImportSummary(
+            songs = manifest.songs.size,
+            parts = finalParts.size,
+            pdfsImported = pdfFiles.size,
+            unavailableParts = finalParts.count { !it.isAvailable },
+            message = "Library imported",
+        )
+    }
+
+    suspend fun importMissingPdfs(uri: Uri): ImportSummary {
+        val staged = unzip(uri).filterKeys { it.startsWith("pdfs/") }
+        var imported = 0
+
+        for ((zipPath, file) in staged) {
+            val archivePath = zipPath.removePrefix("pdfs/")
+            val actualSha = sha256(file)
+            val candidates = dao.getPartsByArchivePath(archivePath).ifEmpty {
+                dao.getPartsByExpectedSha(actualSha)
+            }
+            for (part in candidates) {
+                if (!part.expectedSha256.equals(actualSha, ignoreCase = true)) continue
+                val stored = copyPdfToInternal(file)
+                val pdf = PdfFileEntity(
+                    id = actualSha,
+                    archivePath = part.pdfArchivePath,
+                    sha256 = actualSha,
+                    localPath = stored.absolutePath,
+                )
+                dao.upsertPdfFiles(listOf(pdf))
+                dao.markPartAvailable(part.id, pdf.id, pageCount(stored))
+                imported += 1
+            }
+        }
+
+        return ImportSummary(pdfsImported = imported, message = "$imported PDF(s) imported")
+    }
+
+    suspend fun replaceOverride(partId: String, uri: Uri): ImportSummary {
+        val source = createTempFile("override", ".pdf")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(source).use { output -> input.copyTo(output) }
+        } ?: throw ImportException("Unable to open selected PDF")
+        val hash = sha256(source)
+        val stored = copyPdfToInternal(source)
+        val pdf = PdfFileEntity(
+            id = hash,
+            archivePath = "override/$hash.pdf",
+            sha256 = hash,
+            localPath = stored.absolutePath,
+        )
+        dao.upsertPdfFiles(listOf(pdf))
+        dao.upsertOverride(
+            UserPartOverrideEntity(
+                id = partId,
+                partId = partId,
+                pdfFileId = pdf.id,
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+        return ImportSummary(pdfsImported = 1, message = "Personal version saved")
+    }
+
+    private fun parseManifest(text: String): ParsedManifest {
+        val root = runCatching { JSONObject(text) }
+            .getOrElse { throw ImportException("manifest.json is invalid JSON") }
+        val version = root.optInt("version", -1).takeIf { it >= 0 }
+            ?: throw ImportException("Manifest version is missing")
+        val date = root.optString("date")
+        if (!Regex("\\d{4}-\\d{2}-\\d{2}").matches(date)) {
+            throw ImportException("Manifest date must use YYYY-MM-DD")
+        }
+        val songsJson = root.optJSONArray("songs") ?: throw ImportException("Manifest songs are missing")
+        val songs = mutableListOf<SongEntity>()
+        val books = linkedMapOf<String, BookEntity>()
+        val bookSongs = mutableListOf<BookSongEntity>()
+        val instruments = linkedMapOf<String, InstrumentEntity>()
+        val parts = mutableListOf<ParsedPart>()
+
+        for (songIndex in 0 until songsJson.length()) {
+            val songJson = songsJson.optJSONObject(songIndex) ?: throw ImportException("Song entry is invalid")
+            val songId = requiredString(songJson, "id")
+            val title = requiredString(songJson, "title")
+            songs += SongEntity(songId, title)
+
+            val booksJson = songJson.optJSONArray("books") ?: throw ImportException("Books missing for $title")
+            for (bookIndex in 0 until booksJson.length()) {
+                val bookJson = booksJson.optJSONObject(bookIndex) ?: throw ImportException("Book entry is invalid")
+                val bookName = requiredString(bookJson, "bookname")
+                val no = bookJson.optInt("no", Int.MIN_VALUE)
+                if (no == Int.MIN_VALUE) throw ImportException("Book number missing for $title")
+                val bookId = slugId(bookName)
+                books[bookId] = BookEntity(bookId, bookName)
+                bookSongs += BookSongEntity(bookId, songId, no)
+            }
+
+            val partsJson = songJson.optJSONArray("parts") ?: throw ImportException("Parts missing for $title")
+            for (partIndex in 0 until partsJson.length()) {
+                val partJson = partsJson.optJSONObject(partIndex) ?: throw ImportException("Part entry is invalid")
+                val instrument = requiredString(partJson, "instrument")
+                val instrumentId = slugId(instrument)
+                val voice = normalizeVoice(partJson.optString("voice", "")).ifEmpty { null }
+                val pdf = requiredString(partJson, "pdf")
+                val sha = requiredString(partJson, "sha256").lowercase()
+                instruments[instrumentId] = InstrumentEntity(instrumentId, instrument)
+                parts += ParsedPart(songId, instrumentId, instrument, voice, pdf, sha)
+            }
+        }
+
+        return ParsedManifest(version, date, songs, books.values.toList(), bookSongs, instruments.values.toList(), parts)
+    }
+
+    private fun requiredString(json: JSONObject, field: String): String {
+        val value = json.optString(field, "").trim()
+        if (value.isEmpty()) throw ImportException("Required field '$field' is missing")
+        return value
+    }
+
+    private fun unzip(uri: Uri): Map<String, File> {
+        val dir = createTempFile("zip", "").also { it.delete(); it.mkdirs() }
+        val result = mutableMapOf<String, File>()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) continue
+                    val cleanName = entry.name.trimStart('/')
+                    val outFile = File(dir, cleanName.replace('/', '_'))
+                    FileOutputStream(outFile).use { zip.copyTo(it) }
+                    result[cleanName] = outFile
+                }
+            }
+        } ?: throw ImportException("Unable to open ZIP")
+        return result
+    }
+
+    private fun copyPdfToInternal(source: File): File {
+        val dir = File(context.filesDir, "pdfs").also { it.mkdirs() }
+        val target = File(dir, "${UUID.randomUUID()}.pdf")
+        FileInputStream(source).use { input ->
+            FileOutputStream(target).use { output -> input.copyTo(output) }
+        }
+        return target
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun pageCount(file: File): Int? = runCatching {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer -> renderer.pageCount }
+        }
+    }.getOrNull()
+
+    private data class ParsedManifest(
+        val version: Int,
+        val date: String,
+        val songs: List<SongEntity>,
+        val books: List<BookEntity>,
+        val bookSongs: List<BookSongEntity>,
+        val instruments: List<InstrumentEntity>,
+        val parts: List<ParsedPart>,
+    )
+
+    private data class ParsedPart(
+        val songId: String,
+        val instrumentId: String,
+        val instrumentName: String,
+        val voice: String?,
+        val pdfArchivePath: String,
+        val sha256: String,
+    ) {
+        fun toEntity(pdfFileId: String?, pageCount: Int?, isAvailable: Boolean): PartEntity =
+            PartEntity(
+                id = partId(songId, instrumentName, voice, pdfArchivePath),
+                songId = songId,
+                instrumentId = instrumentId,
+                instrumentName = instrumentName,
+                voice = voice,
+                pdfArchivePath = pdfArchivePath,
+                expectedSha256 = sha256,
+                pdfFileId = pdfFileId,
+                pageCount = pageCount,
+                isAvailable = isAvailable,
+            )
+    }
+}
