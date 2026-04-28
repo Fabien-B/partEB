@@ -547,13 +547,18 @@ private fun SongScreen(
 }
 
 @Composable
-private fun PartRow(part: PartWithInstrument, openPart: (String) -> Unit) {
+private fun PartRow(
+    part: PartWithInstrument,
+    openPart: (String) -> Unit,
+    selected: Boolean = false,
+) {
     val status = if (part.isAvailable) "Available" else "Unavailable"
     ListRow(
         title = "${part.instrumentName} - ${displayVoice(part.voice)}",
         subtitle = "$status${if (part.hasOverride) " - Personal version" else ""}",
         onClick = { if (part.isAvailable) openPart(part.id) },
         enabled = part.isAvailable,
+        selected = selected,
     )
 }
 
@@ -859,6 +864,7 @@ private fun PdfViewerScreen(
     if (partSelectorOpen) {
         PartSelectorDialog(
             parts = parts,
+            selectedPartId = partId,
             selectedInstrumentId = selectedInstrumentId,
             showOtherParts = showOtherParts,
             onToggleOtherParts = { showOtherParts = !showOtherParts },
@@ -874,6 +880,7 @@ private fun PdfViewerScreen(
 @Composable
 private fun PartSelectorDialog(
     parts: List<PartWithInstrument>,
+    selectedPartId: String,
     selectedInstrumentId: String?,
     showOtherParts: Boolean,
     onToggleOtherParts: () -> Unit,
@@ -892,7 +899,11 @@ private fun PartSelectorDialog(
             Column {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(visibleParts) { part ->
-                        PartRow(part, onPartSelected)
+                        PartRow(
+                            part = part,
+                            openPart = onPartSelected,
+                            selected = part.id == selectedPartId,
+                        )
                     }
                 }
             }
@@ -1037,6 +1048,7 @@ private fun ListRow(
     subtitle: String,
     onClick: () -> Unit,
     enabled: Boolean = true,
+    selected: Boolean = false,
 ) {
     Card(
         modifier = Modifier
@@ -1044,7 +1056,11 @@ private fun ListRow(
             .padding(horizontal = 12.dp, vertical = 4.dp)
             .clickable(enabled = enabled, onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = if (enabled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+            containerColor = when {
+                selected -> MaterialTheme.colorScheme.primaryContainer
+                enabled -> MaterialTheme.colorScheme.surfaceVariant
+                else -> MaterialTheme.colorScheme.surface
+            },
         ),
     ) {
         Row(
