@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,20 +19,29 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -40,6 +52,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +64,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -120,7 +137,8 @@ fun PartEbApp(repository: LibraryRepository) {
             composable(Routes.Library) {
                 LibraryScreen(
                     repository = repository,
-                    openSong = { nav.navigate(Routes.song(it)) },
+                    openSongDetail = { nav.navigate(Routes.song(it)) },
+                    openPart = { nav.navigate(Routes.viewer(it)) },
                     openMissing = { nav.navigate(Routes.Missing) },
                     openSettings = { nav.navigate(Routes.Settings) },
                 )
@@ -145,6 +163,7 @@ fun PartEbApp(repository: LibraryRepository) {
                     partId = Uri.decode(entry.arguments?.getString("partId").orEmpty()),
                     snackbar = snackbar,
                     goBack = { nav.popBackStack() },
+                    openPart = { nav.navigate(Routes.viewer(it)) },
                 )
             }
             composable(Routes.Missing) {
@@ -247,7 +266,8 @@ private fun InstrumentScreen(repository: LibraryRepository, onSelected: () -> Un
 @Composable
 private fun LibraryScreen(
     repository: LibraryRepository,
-    openSong: (String) -> Unit,
+    openSongDetail: (String) -> Unit,
+    openPart: (String) -> Unit,
     openMissing: () -> Unit,
     openSettings: () -> Unit,
 ) {
@@ -256,47 +276,84 @@ private fun LibraryScreen(
     var tab by remember { mutableIntStateOf(0) }
     var selectedBook by remember { mutableStateOf<BookEntity?>(null) }
     var query by remember { mutableStateOf("") }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     LaunchedEffect(books) {
         if (selectedBook == null && books.isNotEmpty()) selectedBook = books.first()
     }
     val songs by when (tab) {
         0 -> selectedBook?.let { repository.songsForBook(it.id) } ?: repository.allSongs()
-        1 -> repository.allSongs()
-        else -> repository.searchSongs(query)
+        else -> if (query.isBlank()) repository.allSongs() else repository.searchSongs(query)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Library") },
-                actions = {
-                    TextButton(onClick = openMissing) { Text("Missing") }
-                    TextButton(onClick = openSettings) { Text("Settings") }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding)) {
-            TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Books") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("All") })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Search") })
-            }
-            if (tab == 0) BookPicker(books, selectedBook) { selectedBook = it }
-            if (tab == 2) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    label = { Text("Song title") },
-                    singleLine = true,
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Text(
+                    text = "PartEB",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                NavigationDrawerItem(
+                    label = { Text("Missing parts") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        openMissing()
+                    },
+                )
+                NavigationDrawerItem(
+                    label = { Text("Settings") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        openSettings()
+                    },
                 )
             }
-            LazyColumn {
-                items(songs) { song ->
-                    SongRow(repository, song, selectedInstrument, openSong)
+        },
+    ) {
+        Scaffold { padding ->
+            Column(Modifier.padding(padding)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .size(40.dp)
+                            .clickable { scope.launch { drawerState.open() } },
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("P", style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                    TabRow(
+                        selectedTabIndex = tab,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Books") })
+                        Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Songs") })
+                    }
+                }
+                if (tab == 0) BookPicker(books, selectedBook) { selectedBook = it }
+                if (tab == 1) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        label = { Text("Song title") },
+                        singleLine = true,
+                    )
+                }
+                LazyColumn {
+                    items(songs) { song ->
+                        SongRow(repository, song, selectedInstrument, openSongDetail, openPart)
+                    }
                 }
             }
         }
@@ -305,21 +362,19 @@ private fun LibraryScreen(
 
 @Composable
 private fun BookPicker(books: List<BookEntity>, selected: BookEntity?, onSelect: (BookEntity) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(Modifier.padding(12.dp)) {
-        OutlinedButton(onClick = { expanded = true }) {
-            Text(selected?.name ?: "Choose book")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            books.forEach { book ->
-                DropdownMenuItem(
-                    text = { Text(book.name) },
-                    onClick = {
-                        expanded = false
-                        onSelect(book)
-                    },
-                )
-            }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        books.forEach { book ->
+            FilterChip(
+                selected = book.id == selected?.id,
+                onClick = { onSelect(book) },
+                label = { Text(book.name) },
+            )
         }
     }
 }
@@ -329,10 +384,12 @@ private fun SongRow(
     repository: LibraryRepository,
     song: SongListItem,
     selectedInstrumentId: String?,
-    openSong: (String) -> Unit,
+    openSongDetail: (String) -> Unit,
+    openPart: (String) -> Unit,
 ) {
     val parts by repository.partsForSong(song.id).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedParts = parts.filter { it.instrumentId == selectedInstrumentId }
+    val defaultPart = selectedParts.firstOrNull { it.isAvailable }
     val status = when {
         selectedInstrumentId == null -> "No instrument selected"
         selectedParts.isEmpty() -> "No part for selected instrument"
@@ -342,7 +399,9 @@ private fun SongRow(
     ListRow(
         title = listOfNotNull(song.bookNo?.toString(), song.title).joinToString("  "),
         subtitle = status + if (selectedParts.any { it.hasOverride }) " - Personal version" else "",
-        onClick = { openSong(song.id) },
+        onClick = {
+            if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
+        },
     )
 }
 
@@ -447,6 +506,8 @@ private fun SettingsScreen(
     val metadata by repository.metadata.collectAsStateWithLifecycle(initialValue = null)
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
+    val selectedInstrument = instruments.firstOrNull { it.id == selectedId }
+    var instrumentMenuOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val importLibrary = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -466,7 +527,8 @@ private fun SettingsScreen(
         Column(
             Modifier
                 .padding(padding)
-                .padding(16.dp),
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Library", style = MaterialTheme.typography.titleMedium)
@@ -476,11 +538,28 @@ private fun SettingsScreen(
             }
             HorizontalDivider()
             Text("Selected instrument", style = MaterialTheme.typography.titleMedium)
-            instruments.forEach { instrument ->
-                AssistChip(
-                    onClick = { scope.launch { repository.setSelectedInstrument(instrument.id) } },
-                    label = { Text(if (instrument.id == selectedId) "${instrument.name} selected" else instrument.name) },
-                )
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { instrumentMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = instruments.isNotEmpty(),
+                ) {
+                    Text(selectedInstrument?.name ?: "Choose instrument")
+                }
+                DropdownMenu(
+                    expanded = instrumentMenuOpen,
+                    onDismissRequest = { instrumentMenuOpen = false },
+                ) {
+                    instruments.forEach { instrument ->
+                        DropdownMenuItem(
+                            text = { Text(instrument.name) },
+                            onClick = {
+                                instrumentMenuOpen = false
+                                scope.launch { repository.setSelectedInstrument(instrument.id) }
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -493,15 +572,27 @@ private fun PdfViewerScreen(
     partId: String,
     snackbar: SnackbarHostState,
     goBack: () -> Unit,
+    openPart: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     var resolvedPath by remember(partId) { mutableStateOf<String?>(null) }
     var officialPath by remember(partId) { mutableStateOf<String?>(null) }
+    var songId by remember(partId) { mutableStateOf<String?>(null) }
     var title by remember(partId) { mutableStateOf("PDF") }
+    var hasOverride by remember(partId) { mutableStateOf(false) }
     var unavailable by remember(partId) { mutableStateOf(false) }
     var viewingOriginal by remember(partId) { mutableStateOf(false) }
     var page by remember(partId) { mutableIntStateOf(0) }
+    var rotationDegrees by remember(partId) { mutableIntStateOf(0) }
+    var controlsVisible by remember(partId) { mutableStateOf(true) }
+    var overflowOpen by remember(partId) { mutableStateOf(false) }
+    var partSelectorOpen by remember(partId) { mutableStateOf(false) }
+    var showOtherParts by remember(partId) { mutableStateOf(false) }
+    val parts by songId?.let { repository.partsForSong(it) }
+        ?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) }
     val scope = rememberCoroutineScope()
 
     fun load(useOriginal: Boolean = false) {
@@ -511,8 +602,10 @@ private fun PdfViewerScreen(
                 unavailable = true
                 return@launch
             }
+            songId = resolved.part.songId
             title = "${resolved.part.instrumentName} - ${displayVoice(resolved.part.voice)}"
             officialPath = resolved.officialPdf?.localPath
+            hasOverride = resolved.overridePdf != null
             val chosen = if (useOriginal) resolved.officialPdf else resolved.overridePdf ?: resolved.officialPdf
             resolvedPath = chosen?.localPath
             viewingOriginal = useOriginal
@@ -536,48 +629,159 @@ private fun PdfViewerScreen(
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = { TextButton(onClick = goBack) { Text("Back") } },
-                actions = {
-                    TextButton(onClick = { replaceLauncher.launch(arrayOf("application/pdf")) }) { Text("Replace") }
-                    if (officialPath != null && !viewingOriginal) {
-                        TextButton(onClick = { load(useOriginal = true) }) { Text("Original") }
-                    }
-                    if (viewingOriginal) {
-                        TextButton(onClick = { load(useOriginal = false) }) { Text("Mine") }
-                    }
-                    TextButton(onClick = {
-                        scope.launch {
-                            repository.removeOverride(partId)
-                            load()
-                        }
-                    }) { Text("Remove") }
-                },
-            )
-        },
-    ) { padding ->
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { controlsVisible = !controlsVisible })
+            },
+    ) {
         when {
-            unavailable -> UnavailablePart(Modifier.padding(padding))
-            resolvedPath == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            unavailable -> UnavailablePart()
+            resolvedPath == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
             else -> PdfPage(
                 path = resolvedPath!!,
                 page = page,
                 setPage = { page = it },
-                modifier = Modifier.padding(padding),
+                controlsVisible = controlsVisible,
+                rotationDegrees = rotationDegrees,
+                modifier = Modifier.fillMaxSize(),
             )
         }
+        if (controlsVisible) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = goBack) { Text("Back") }
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Button(onClick = { partSelectorOpen = true }) { Text("Parts") }
+                OutlinedButton(onClick = { rotationDegrees = (rotationDegrees + 90) % 360 }) {
+                    Text("Rotate")
+                }
+                Box {
+                    OutlinedButton(onClick = { overflowOpen = true }) { Text("...") }
+                    DropdownMenu(
+                        expanded = overflowOpen,
+                        onDismissRequest = { overflowOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Replace Part") },
+                            onClick = {
+                                overflowOpen = false
+                                replaceLauncher.launch(arrayOf("application/pdf"))
+                            },
+                        )
+                        if (hasOverride && officialPath != null && !viewingOriginal) {
+                            DropdownMenuItem(
+                                text = { Text("View Original") },
+                                onClick = {
+                                    overflowOpen = false
+                                    load(useOriginal = true)
+                                },
+                            )
+                        }
+                        if (hasOverride && viewingOriginal) {
+                            DropdownMenuItem(
+                                text = { Text("Return to My Version") },
+                                onClick = {
+                                    overflowOpen = false
+                                    load(useOriginal = false)
+                                },
+                            )
+                        }
+                        if (hasOverride) {
+                            DropdownMenuItem(
+                                text = { Text("Remove My Version") },
+                                onClick = {
+                                    overflowOpen = false
+                                    scope.launch {
+                                        repository.removeOverride(partId)
+                                        load()
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (partSelectorOpen) {
+        PartSelectorDialog(
+            parts = parts,
+            selectedInstrumentId = selectedInstrumentId,
+            showOtherParts = showOtherParts,
+            onToggleOtherParts = { showOtherParts = !showOtherParts },
+            onDismiss = { partSelectorOpen = false },
+            onPartSelected = {
+                partSelectorOpen = false
+                openPart(it)
+            },
+        )
     }
 }
 
 @Composable
-private fun PdfPage(path: String, page: Int, setPage: (Int) -> Unit, modifier: Modifier = Modifier) {
+private fun PartSelectorDialog(
+    parts: List<PartWithInstrument>,
+    selectedInstrumentId: String?,
+    showOtherParts: Boolean,
+    onToggleOtherParts: () -> Unit,
+    onDismiss: () -> Unit,
+    onPartSelected: (String) -> Unit,
+) {
+    val visibleParts = if (showOtherParts || selectedInstrumentId == null) {
+        parts
+    } else {
+        parts.filter { it.instrumentId == selectedInstrumentId }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Select part") },
+        text = {
+            Column {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(visibleParts) { part ->
+                        PartRow(part, onPartSelected)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onToggleOtherParts) {
+                Text(if (showOtherParts) "Selected instrument" else "Show other parts")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun PdfPage(
+    path: String,
+    page: Int,
+    setPage: (Int) -> Unit,
+    controlsVisible: Boolean,
+    rotationDegrees: Int,
+    modifier: Modifier = Modifier,
+) {
     var renderer by remember(path) { mutableStateOf<PdfPageRenderer?>(null) }
     var bitmap by remember(path, page) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var scale by remember(path, page) { mutableStateOf(1f) }
+    var offset by remember(path, page) { mutableStateOf(Offset.Zero) }
     DisposableEffect(path) {
         val created = PdfPageRenderer(File(path))
         renderer = created
@@ -589,34 +793,60 @@ private fun PdfPage(path: String, page: Int, setPage: (Int) -> Unit, modifier: M
         LaunchedEffect(renderer, page, widthPx) {
             bitmap = renderer?.render(page, widthPx)
         }
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             bitmap?.let {
                 Image(
                     bitmap = it.asImageBitmap(),
                     contentDescription = "PDF page",
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxSize()
+                        .pointerInput(path, page) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = nextScale
+                                offset = if (nextScale == 1f) {
+                                    Offset.Zero
+                                } else {
+                                    offset + pan
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                            rotationZ = rotationDegrees.toFloat()
+                        },
+                    contentScale = ContentScale.Fit,
                 )
-            } ?: Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            } ?: Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(onClick = { setPage((page - 1).coerceAtLeast(0)) }, enabled = page > 0) {
-                    Text("Previous")
-                }
-                Text("${page + 1} / ${renderer?.pageCount ?: "-"}")
-                OutlinedButton(
-                    onClick = { setPage((page + 1).coerceAtMost((renderer?.pageCount ?: 1) - 1)) },
-                    enabled = page < ((renderer?.pageCount ?: 1) - 1),
+            if (controlsVisible && (renderer?.pageCount ?: 0) > 1) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Next")
+                    OutlinedButton(onClick = { setPage((page - 1).coerceAtLeast(0)) }, enabled = page > 0) {
+                        Text("Previous")
+                    }
+                    Card {
+                        Text(
+                            text = "${page + 1} / ${renderer?.pageCount ?: "-"}",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { setPage((page + 1).coerceAtMost((renderer?.pageCount ?: 1) - 1)) },
+                        enabled = page < ((renderer?.pageCount ?: 1) - 1),
+                    ) {
+                        Text("Next")
+                    }
                 }
             }
         }
