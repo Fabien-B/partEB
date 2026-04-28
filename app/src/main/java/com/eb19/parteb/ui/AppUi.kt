@@ -67,6 +67,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -666,12 +667,14 @@ private fun PdfViewerScreen(
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     var resolvedPath by remember(partId) { mutableStateOf<String?>(null) }
     var officialPath by remember(partId) { mutableStateOf<String?>(null) }
+    var overridePath by remember(partId) { mutableStateOf<String?>(null) }
     var songId by remember(partId) { mutableStateOf<String?>(null) }
     var currentPart by remember(partId) { mutableStateOf<PartWithInstrument?>(null) }
     var title by remember(partId) { mutableStateOf("PDF") }
     var hasOverride by remember(partId) { mutableStateOf(false) }
     var unavailable by remember(partId) { mutableStateOf(false) }
-    var viewingOriginal by remember(partId) { mutableStateOf(false) }
+    var preferOriginal by remember(partId) { mutableStateOf(false) }
+    var reloadToken by remember(partId) { mutableIntStateOf(0) }
     var page by remember(partId) { mutableIntStateOf(0) }
     var rotationDegrees by remember(partId) { mutableIntStateOf(0) }
     var controlsVisible by remember(partId) { mutableStateOf(true) }
@@ -689,24 +692,31 @@ private fun PdfViewerScreen(
     }
     val scope = rememberCoroutineScope()
 
-    fun load(useOriginal: Boolean = false) {
-        scope.launch {
-            val resolved = repository.resolvePart(partId)
-            if (resolved == null || !resolved.part.isAvailable) {
-                unavailable = true
-                return@launch
-            }
-            songId = resolved.part.songId
-            title = "${resolved.part.instrumentName} - ${displayVoice(resolved.part.voice)}"
-            officialPath = resolved.officialPdf?.localPath
-            hasOverride = resolved.overridePdf != null
-            val chosen = if (useOriginal) resolved.officialPdf else resolved.overridePdf ?: resolved.officialPdf
-            resolvedPath = chosen?.localPath
-            viewingOriginal = useOriginal
-            unavailable = chosen == null
+    LaunchedEffect(partId, preferOriginal, reloadToken) {
+        unavailable = false
+        val resolved = repository.resolvePart(partId)
+        if (resolved == null || !resolved.part.isAvailable) {
+            resolvedPath = null
+            unavailable = true
+            return@LaunchedEffect
         }
+        songId = resolved.part.songId
+        title = "${resolved.part.instrumentName} - ${displayVoice(resolved.part.voice)}"
+        val nextOfficialPath = resolved.officialPdf?.localPath
+        val nextOverridePath = resolved.overridePdf?.localPath
+        officialPath = nextOfficialPath
+        overridePath = nextOverridePath
+        hasOverride = nextOverridePath != null
+        if (preferOriginal && nextOfficialPath == null) {
+            preferOriginal = false
+        }
+        val nextPath = if (preferOriginal) nextOfficialPath else nextOverridePath ?: nextOfficialPath
+        if (resolvedPath != nextPath) {
+            page = 0
+        }
+        resolvedPath = nextPath
+        unavailable = nextPath == null
     }
-    LaunchedEffect(partId) { load() }
     DisposableEffect(Unit) {
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -717,7 +727,8 @@ private fun PdfViewerScreen(
             runCatching { repository.replaceOverride(partId, uri) }
                 .onSuccess {
                     snackbar.showSnackbar(it.message)
-                    load()
+                    preferOriginal = false
+                    reloadToken += 1
                 }
                 .onFailure { snackbar.showSnackbar(it.message ?: "Could not save personal version") }
         }
@@ -735,14 +746,16 @@ private fun PdfViewerScreen(
             resolvedPath == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-            else -> PdfPage(
-                path = resolvedPath!!,
-                page = page,
-                setPage = { page = it },
-                controlsVisible = controlsVisible,
-                rotationDegrees = rotationDegrees,
-                modifier = Modifier.fillMaxSize(),
-            )
+            else -> key(resolvedPath) {
+                PdfPage(
+                    path = resolvedPath!!,
+                    page = page,
+                    setPage = { page = it },
+                    controlsVisible = controlsVisible,
+                    rotationDegrees = rotationDegrees,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         if (controlsVisible) {
             Row(
@@ -787,32 +800,33 @@ private fun PdfViewerScreen(
                                 )
                             },
                         )
-                        if (hasOverride && officialPath != null && !viewingOriginal) {
+                        if (overridePath != null && officialPath != null && !preferOriginal) {
                             DropdownMenuItem(
                                 text = { Text("View Original") },
                                 onClick = {
                                     overflowOpen = false
-                                    load(useOriginal = true)
+                                    preferOriginal = true
                                 },
                             )
                         }
-                        if (hasOverride && viewingOriginal) {
+                        if (overridePath != null && preferOriginal) {
                             DropdownMenuItem(
                                 text = { Text("Return to My Version") },
                                 onClick = {
                                     overflowOpen = false
-                                    load(useOriginal = false)
+                                    preferOriginal = false
                                 },
                             )
                         }
-                        if (hasOverride) {
+                        if (overridePath != null) {
                             DropdownMenuItem(
                                 text = { Text("Remove My Version") },
                                 onClick = {
                                     overflowOpen = false
                                     scope.launch {
                                         repository.removeOverride(partId)
-                                        load()
+                                        preferOriginal = false
+                                        reloadToken += 1
                                     }
                                 },
                             )
@@ -885,21 +899,36 @@ private fun PdfPage(
 ) {
     var renderer by remember(path) { mutableStateOf<PdfPageRenderer?>(null) }
     var bitmap by remember(path, page) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var loadFailed by remember(path) { mutableStateOf(false) }
     var scale by remember(path, page) { mutableStateOf(1f) }
     var offset by remember(path, page) { mutableStateOf(Offset.Zero) }
     DisposableEffect(path) {
-        val created = PdfPageRenderer(File(path))
+        val created = runCatching { PdfPageRenderer(File(path)) }.getOrNull()
         renderer = created
-        onDispose { created.close() }
+        loadFailed = created == null
+        onDispose { created?.close() }
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(600)
         LaunchedEffect(renderer, page, widthPx) {
-            bitmap = renderer?.render(page, widthPx)
+            val currentRenderer = renderer
+            if (currentRenderer != null) {
+                runCatching { currentRenderer.render(page, widthPx) }
+                    .onSuccess {
+                        bitmap = it
+                        loadFailed = false
+                    }
+                    .onFailure {
+                        bitmap = null
+                        loadFailed = true
+                    }
+            }
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            bitmap?.let {
+            if (loadFailed) {
+                UnavailablePart()
+            } else bitmap?.let {
                 Image(
                     bitmap = it.asImageBitmap(),
                     contentDescription = "PDF page",
