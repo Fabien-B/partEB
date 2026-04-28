@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,7 +62,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -107,6 +110,10 @@ private object Routes {
 fun PartEbApp(repository: LibraryRepository) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
+    var libraryTab by rememberSaveable { mutableIntStateOf(0) }
+    var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    var librarySearchQuery by rememberSaveable { mutableStateOf("") }
+    var libraryBookScrollOffset by rememberSaveable { mutableIntStateOf(0) }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
         NavHost(
             navController = nav,
@@ -137,6 +144,14 @@ fun PartEbApp(repository: LibraryRepository) {
             composable(Routes.Library) {
                 LibraryScreen(
                     repository = repository,
+                    tab = libraryTab,
+                    onTabChange = { libraryTab = it },
+                    selectedBookId = librarySelectedBookId,
+                    onSelectedBookIdChange = { librarySelectedBookId = it },
+                    query = librarySearchQuery,
+                    onQueryChange = { librarySearchQuery = it },
+                    bookScrollOffset = libraryBookScrollOffset,
+                    onBookScrollOffsetChange = { libraryBookScrollOffset = it },
                     openSongDetail = { nav.navigate(Routes.song(it)) },
                     openPart = { nav.navigate(Routes.viewer(it)) },
                     openMissing = { nav.navigate(Routes.Missing) },
@@ -268,6 +283,14 @@ private fun InstrumentScreen(repository: LibraryRepository, onSelected: () -> Un
 @Composable
 private fun LibraryScreen(
     repository: LibraryRepository,
+    tab: Int,
+    onTabChange: (Int) -> Unit,
+    selectedBookId: String?,
+    onSelectedBookIdChange: (String?) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    bookScrollOffset: Int,
+    onBookScrollOffsetChange: (Int) -> Unit,
     openSongDetail: (String) -> Unit,
     openPart: (String) -> Unit,
     openMissing: () -> Unit,
@@ -275,13 +298,28 @@ private fun LibraryScreen(
 ) {
     val books by repository.books.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedInstrument by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
-    var tab by remember { mutableIntStateOf(0) }
-    var selectedBook by remember { mutableStateOf<BookEntity?>(null) }
-    var query by remember { mutableStateOf("") }
+    val bookScrollState = remember { ScrollState(bookScrollOffset) }
+    var bookScrollRestored by remember { mutableStateOf(bookScrollOffset == 0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val selectedBook = books.firstOrNull { it.id == selectedBookId }
     LaunchedEffect(books) {
-        if (selectedBook == null && books.isNotEmpty()) selectedBook = books.first()
+        if (books.isEmpty()) return@LaunchedEffect
+        if (selectedBookId == null) onSelectedBookIdChange(books.first().id)
+        if (selectedBookId != null && books.none { it.id == selectedBookId }) onSelectedBookIdChange(books.first().id)
+    }
+    LaunchedEffect(bookScrollState, bookScrollRestored) {
+        snapshotFlow { bookScrollState.value }.collect {
+            if (bookScrollRestored) onBookScrollOffsetChange(it)
+        }
+    }
+    LaunchedEffect(books.size, bookScrollState.maxValue, bookScrollOffset) {
+        if (books.isEmpty()) return@LaunchedEffect
+        val maxOffset = bookScrollState.maxValue
+        if (bookScrollOffset == 0 || maxOffset > 0) {
+            bookScrollState.scrollTo(bookScrollOffset.coerceIn(0, maxOffset))
+            bookScrollRestored = true
+        }
     }
     val songs by when (tab) {
         0 -> selectedBook?.let { repository.songsForBook(it.id) } ?: repository.allSongs()
@@ -336,15 +374,15 @@ private fun LibraryScreen(
                         selectedTabIndex = tab,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Books") })
-                        Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Songs") })
+                        Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = { Text("Books") })
+                        Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Songs") })
                     }
                 }
-                if (tab == 0) BookPicker(books, selectedBook) { selectedBook = it }
+                if (tab == 0) BookPicker(books, selectedBook, bookScrollState) { onSelectedBookIdChange(it.id) }
                 if (tab == 1) {
                     OutlinedTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = onQueryChange,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
@@ -363,11 +401,16 @@ private fun LibraryScreen(
 }
 
 @Composable
-private fun BookPicker(books: List<BookEntity>, selected: BookEntity?, onSelect: (BookEntity) -> Unit) {
+private fun BookPicker(
+    books: List<BookEntity>,
+    selected: BookEntity?,
+    scrollState: ScrollState,
+    onSelect: (BookEntity) -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .horizontalScroll(scrollState)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
