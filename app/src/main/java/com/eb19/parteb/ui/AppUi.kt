@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
@@ -541,13 +542,16 @@ private fun LibraryScreen(
                         trailingIcon = {
                             if (query.isNotEmpty()) {
                                 IconButton(onClick = { onQueryChange("") }) {
-                                    Text("X")
+                                    Icon(Icons.Filled.Clear, contentDescription = "Clear search")
                                 }
                             }
                         },
                     )
                 }
-                LazyColumn {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 300.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                     items(songs) { song ->
                         SongRow(repository, song, selectedInstrument, openSongDetail, openPart)
                     }
@@ -712,7 +716,7 @@ private fun AddSongToBookDialog(
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Text("X")
+                                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
                             }
                         }
                     },
