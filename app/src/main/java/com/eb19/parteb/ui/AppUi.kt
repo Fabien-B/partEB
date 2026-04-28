@@ -898,11 +898,11 @@ private fun PartSelectorDialog(
     onDismiss: () -> Unit,
     onPartSelected: (String) -> Unit,
 ) {
-    val visibleParts = if (showOtherParts || selectedInstrumentId == null) {
+    val visibleParts = (if (showOtherParts || selectedInstrumentId == null) {
         parts
     } else {
         parts.filter { it.instrumentId == selectedInstrumentId }
-    }
+    }).sortedBy { !it.isAvailable }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(0.92f),
