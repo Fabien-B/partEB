@@ -1,6 +1,8 @@
 package com.eb19.parteb.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -489,6 +491,7 @@ private fun SongScreen(
     goBack: () -> Unit,
     openPart: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val song by repository.song(songId).collectAsStateWithLifecycle(initialValue = null)
     val parts by repository.partsForSong(songId).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
@@ -499,6 +502,14 @@ private fun SongScreen(
             TopAppBar(
                 title = { Text(song?.title ?: "Song") },
                 navigationIcon = { TextButton(onClick = goBack) { Text("Back") } },
+                actions = {
+                    TextButton(
+                        enabled = song != null,
+                        onClick = { song?.let { reportSongIssue(context, it.title) } },
+                    ) {
+                        Text("Report")
+                    }
+                },
             )
         },
     ) { padding ->
@@ -656,6 +667,7 @@ private fun PdfViewerScreen(
     var resolvedPath by remember(partId) { mutableStateOf<String?>(null) }
     var officialPath by remember(partId) { mutableStateOf<String?>(null) }
     var songId by remember(partId) { mutableStateOf<String?>(null) }
+    var currentPart by remember(partId) { mutableStateOf<PartWithInstrument?>(null) }
     var title by remember(partId) { mutableStateOf("PDF") }
     var hasOverride by remember(partId) { mutableStateOf(false) }
     var unavailable by remember(partId) { mutableStateOf(false) }
@@ -669,6 +681,12 @@ private fun PdfViewerScreen(
     val parts by songId?.let { repository.partsForSong(it) }
         ?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) }
+    val viewerSong by songId?.let { repository.song(it) }
+        ?.collectAsStateWithLifecycle(initialValue = null)
+        ?: remember { mutableStateOf(null) }
+    LaunchedEffect(parts, partId) {
+        currentPart = parts.firstOrNull { it.id == partId }
+    }
     val scope = rememberCoroutineScope()
 
     fun load(useOriginal: Boolean = false) {
@@ -756,6 +774,17 @@ private fun PdfViewerScreen(
                             onClick = {
                                 overflowOpen = false
                                 replaceLauncher.launch(arrayOf("application/pdf"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Report Issue") },
+                            onClick = {
+                                overflowOpen = false
+                                reportPartIssue(
+                                    context = context,
+                                    songTitle = viewerSong?.title ?: "Unknown song",
+                                    part = currentPart,
+                                )
                             },
                         )
                         if (hasOverride && officialPath != null && !viewingOriginal) {
@@ -990,3 +1019,38 @@ private fun importMessage(summary: ImportSummary): String =
     summary.message.ifBlank {
         "${summary.songs} song(s), ${summary.pdfsImported} PDF(s), ${summary.unavailableParts} missing"
     }
+
+private fun reportSongIssue(context: Context, songTitle: String) {
+    val body = """
+        Issue report
+        Song: $songTitle
+
+        Details:
+    """.trimIndent()
+    openIssueMessage(context, "Issue with song: $songTitle", body)
+}
+
+private fun reportPartIssue(context: Context, songTitle: String, part: PartWithInstrument?) {
+    val partLabel = part?.let { "${it.instrumentName} - ${displayVoice(it.voice)}" } ?: "Unknown part"
+    val body = buildString {
+        appendLine("Issue report")
+        appendLine("Song: $songTitle")
+        appendLine("Part: $partLabel")
+        part?.let {
+            appendLine("PDF: ${it.pdfArchivePath}")
+            appendLine("Part ID: ${it.id}")
+        }
+        appendLine()
+        appendLine("Details:")
+    }
+    openIssueMessage(context, "Issue with part: $songTitle - $partLabel", body)
+}
+
+private fun openIssueMessage(context: Context, subject: String, body: String) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+    }
+    context.startActivity(Intent.createChooser(intent, "Report issue"))
+}
