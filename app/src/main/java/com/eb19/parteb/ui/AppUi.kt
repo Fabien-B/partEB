@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -126,7 +127,10 @@ fun PartEbApp(repository: LibraryRepository) {
     var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
     var libraryBookScrollOffset by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        contentWindowInsets = WindowInsets(0),
+    ) { padding ->
         Box(Modifier.padding(padding)) {
             NavHost(
                 navController = nav,
