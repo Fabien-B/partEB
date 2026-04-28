@@ -726,9 +726,9 @@ private fun PdfViewerScreen(
         if (uri != null) scope.launch {
             runCatching { repository.replaceOverride(partId, uri) }
                 .onSuccess {
-                    snackbar.showSnackbar(it.message)
                     preferOriginal = false
                     reloadToken += 1
+                    snackbar.showSnackbar(it.message)
                 }
                 .onFailure { snackbar.showSnackbar(it.message ?: "Could not save personal version") }
         }
