@@ -490,12 +490,16 @@ private fun SongRow(
     val status = when {
         selectedInstrumentId == null -> "No instrument selected"
         selectedParts.isEmpty() -> "No part for selected instrument"
-        selectedParts.any { it.isAvailable } -> "Available"
+        selectedParts.any { it.isAvailable } -> null
         else -> "Unavailable"
     }
+    val subtitle = listOfNotNull(
+        status,
+        if (selectedParts.any { it.hasOverride }) "Personal version" else null,
+    ).joinToString(" - ")
     ListRow(
         title = listOfNotNull(song.bookNo?.toString(), song.title).joinToString("  "),
-        subtitle = status + if (selectedParts.any { it.hasOverride }) " - Personal version" else "",
+        subtitle = subtitle,
         onClick = {
             if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
         },
@@ -552,10 +556,13 @@ private fun PartRow(
     openPart: (String) -> Unit,
     selected: Boolean = false,
 ) {
-    val status = if (part.isAvailable) "Available" else "Unavailable"
+    val subtitle = listOfNotNull(
+        if (part.isAvailable) null else "Unavailable",
+        if (part.hasOverride) "Personal version" else null,
+    ).joinToString(" - ")
     ListRow(
         title = "${part.instrumentName} - ${displayVoice(part.voice)}",
-        subtitle = "$status${if (part.hasOverride) " - Personal version" else ""}",
+        subtitle = subtitle,
         onClick = { if (part.isAvailable) openPart(part.id) },
         enabled = part.isAvailable,
         selected = selected,
@@ -1071,11 +1078,11 @@ private fun ListRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+                if (subtitle.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            Spacer(Modifier.width(8.dp))
-            Text("Open")
         }
     }
 }
