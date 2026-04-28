@@ -30,6 +30,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -41,6 +45,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -780,12 +785,16 @@ private fun PdfViewerScreen(
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Button(onClick = { partSelectorOpen = true }) { Text("Parts") }
+                Button(onClick = { partSelectorOpen = true }) {
+                    Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = "Parts")
+                }
                 OutlinedButton(onClick = { rotationDegrees = (rotationDegrees + 90) % 360 }) {
-                    Text("Rotate")
+                    Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate")
                 }
                 Box {
-                    OutlinedButton(onClick = { overflowOpen = true }) { Text("...") }
+                    OutlinedButton(onClick = { overflowOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    }
                     DropdownMenu(
                         expanded = overflowOpen,
                         onDismissRequest = { overflowOpen = false },
