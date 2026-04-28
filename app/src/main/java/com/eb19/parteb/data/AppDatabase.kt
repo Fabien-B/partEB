@@ -17,6 +17,7 @@ import androidx.room.RoomDatabase
         LibraryMetadataEntity::class,
     ],
     version = 1,
+    exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao

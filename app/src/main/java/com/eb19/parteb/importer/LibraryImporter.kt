@@ -106,7 +106,7 @@ class LibraryImporter(
     }
 
     suspend fun replaceOverride(partId: String, uri: Uri): ImportSummary {
-        val source = createTempFile("override", ".pdf")
+        val source = File.createTempFile("override", ".pdf", context.cacheDir)
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(source).use { output -> input.copyTo(output) }
         } ?: throw ImportException("Unable to open selected PDF")
@@ -186,7 +186,7 @@ class LibraryImporter(
     }
 
     private fun unzip(uri: Uri): Map<String, File> {
-        val dir = createTempFile("zip", "").also { it.delete(); it.mkdirs() }
+        val dir = File.createTempFile("zip", "", context.cacheDir).also { it.delete(); it.mkdirs() }
         val result = mutableMapOf<String, File>()
         context.contentResolver.openInputStream(uri)?.use { input ->
             ZipInputStream(input).use { zip ->
