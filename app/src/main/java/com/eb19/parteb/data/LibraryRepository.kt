@@ -74,6 +74,9 @@ class LibraryRepository(
     suspend fun revertBookToOriginal(bookId: String) =
         withContext(Dispatchers.IO) { dao.revertBookToOriginal(bookId) }
 
+    suspend fun deleteBook(bookId: String) =
+        withContext(Dispatchers.IO) { dao.deleteBook(bookId) }
+
     private suspend fun runImport(block: suspend () -> ImportSummary): ImportSummary {
         return try {
             withContext(Dispatchers.IO) { block() }

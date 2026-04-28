@@ -367,6 +367,7 @@ private fun LibraryScreen(
     var addSongOpen by remember { mutableStateOf(false) }
     var confirmProtectedAdd by remember { mutableStateOf(false) }
     var confirmRevertBook by remember { mutableStateOf(false) }
+    var confirmRemoveBook by remember { mutableStateOf(false) }
     var bookFabMenuOpen by remember { mutableStateOf(false) }
     fun requestAddSong() {
         if (selectedBook?.isProtected == true) {
@@ -471,6 +472,15 @@ private fun LibraryScreen(
                                         },
                                     )
                                 }
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text("Remove book") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = {
+                                        bookFabMenuOpen = false
+                                        confirmRemoveBook = true
+                                    },
+                                )
                             }
                             FloatingActionButton(onClick = { bookFabMenuOpen = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
@@ -596,6 +606,22 @@ private fun LibraryScreen(
                     repository.revertBookToOriginal(selectedBook.id)
                     confirmRevertBook = false
                     viewOriginalBook = false
+                }
+            },
+        )
+    }
+    if (confirmRemoveBook && selectedBook != null) {
+        ConfirmDialog(
+            title = "Remove book?",
+            text = "This will remove ${selectedBook.name} from your library. Songs and parts will stay installed.",
+            confirmText = "Remove",
+            onDismiss = { confirmRemoveBook = false },
+            onConfirm = {
+                scope.launch {
+                    repository.deleteBook(selectedBook.id)
+                    confirmRemoveBook = false
+                    viewOriginalBook = false
+                    onSelectedBookIdChange(null)
                 }
             },
         )

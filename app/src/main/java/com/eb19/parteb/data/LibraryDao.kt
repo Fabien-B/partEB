@@ -168,6 +168,9 @@ interface LibraryDao {
     @Query("DELETE FROM book_songs WHERE bookId = :bookId")
     suspend fun clearBookSongsForBook(bookId: String)
 
+    @Query("DELETE FROM books WHERE id = :bookId")
+    suspend fun deleteBook(bookId: String)
+
     @Query("DELETE FROM books")
     suspend fun clearBooks()
 
