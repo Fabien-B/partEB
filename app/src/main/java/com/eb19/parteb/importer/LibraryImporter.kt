@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.eb19.parteb.data.BookEntity
 import com.eb19.parteb.data.BookSongEntity
+import com.eb19.parteb.data.ImportProgress
 import com.eb19.parteb.data.ImportSummary
 import com.eb19.parteb.data.InstrumentEntity
 import com.eb19.parteb.data.LibraryDao
@@ -30,17 +31,21 @@ class ImportException(message: String) : IllegalArgumentException(message)
 class LibraryImporter(
     private val context: Context,
     private val dao: LibraryDao,
+    private val progress: (ImportProgress) -> Unit = {},
 ) {
     suspend fun importLibrary(uri: Uri): ImportSummary {
+        progress(ImportProgress("Reading ZIP"))
         val staged = unzip(uri)
         val manifestFile = staged["manifest.json"] ?: throw ImportException("manifest.json is missing")
+        progress(ImportProgress("Parsing manifest"))
         val manifest = parseManifest(manifestFile.readText())
         val importDir = File(context.filesDir, "pdfs_import_${UUID.randomUUID()}").also { it.mkdirs() }
         val packagedParts = mutableListOf<PackagedPart>()
         val pdfFiles = mutableListOf<PdfFileEntity>()
         val finalParts = mutableListOf<PartEntity>()
 
-        for (part in manifest.parts) {
+        for ((index, part) in manifest.parts.withIndex()) {
+            progress(ImportProgress("Validating PDFs", index, manifest.parts.size))
             val stagedPdf = staged["pdfs/${part.pdfArchivePath}"]
             if (stagedPdf == null) {
                 finalParts += part.toEntity(pdfFileId = null, pageCount = null, isAvailable = false)
@@ -53,7 +58,8 @@ class LibraryImporter(
             packagedParts += PackagedPart(part, stagedPdf, actualSha, pageCount(stagedPdf))
         }
 
-        for (packaged in packagedParts) {
+        for ((index, packaged) in packagedParts.withIndex()) {
+            progress(ImportProgress("Copying PDFs", index, packagedParts.size))
             val stored = copyPdfToInternal(packaged.file, importDir)
             val pdf = PdfFileEntity(
                 id = packaged.sha256,
@@ -65,6 +71,7 @@ class LibraryImporter(
             finalParts += packaged.part.toEntity(pdfFileId = pdf.id, pageCount = packaged.pageCount, isAvailable = true)
         }
 
+        progress(ImportProgress("Saving catalog"))
         dao.replaceCatalog(
             metadata = LibraryMetadataEntity(version = manifest.version, date = manifest.date),
             songs = manifest.songs,
@@ -75,6 +82,7 @@ class LibraryImporter(
             parts = finalParts,
         )
         cleanupOldPdfStorage(keepDir = importDir)
+        progress(ImportProgress("Library imported", 1, 1))
         return ImportSummary(
             songs = manifest.songs.size,
             parts = finalParts.size,
@@ -85,10 +93,12 @@ class LibraryImporter(
     }
 
     suspend fun importMissingPdfs(uri: Uri): ImportSummary {
+        progress(ImportProgress("Reading ZIP"))
         val staged = unzip(uri).filterKeys { it.startsWith("pdfs/") }
         var imported = 0
 
-        for ((zipPath, file) in staged) {
+        staged.entries.forEachIndexed { index, (zipPath, file) ->
+            progress(ImportProgress("Importing missing PDFs", index, staged.size))
             val archivePath = zipPath.removePrefix("pdfs/")
             val actualSha = sha256(file)
             val candidates = dao.getPartsByArchivePath(archivePath).ifEmpty {
@@ -109,15 +119,18 @@ class LibraryImporter(
             }
         }
 
+        progress(ImportProgress("Missing PDFs imported", 1, 1))
         return ImportSummary(pdfsImported = imported, message = "$imported PDF(s) imported")
     }
 
     suspend fun replaceOverride(partId: String, uri: Uri): ImportSummary {
+        progress(ImportProgress("Reading PDF"))
         val source = File.createTempFile("override", ".pdf", context.cacheDir)
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(source).use { output -> input.copyTo(output) }
         } ?: throw ImportException("Unable to open selected PDF")
         val hash = sha256(source)
+        progress(ImportProgress("Saving personal version"))
         val stored = copyPdfToInternal(source)
         val pdf = PdfFileEntity(
             id = hash,
@@ -134,6 +147,7 @@ class LibraryImporter(
                 createdAt = System.currentTimeMillis(),
             )
         )
+        progress(ImportProgress("Personal version saved", 1, 1))
         return ImportSummary(pdfsImported = 1, message = "Personal version saved")
     }
 

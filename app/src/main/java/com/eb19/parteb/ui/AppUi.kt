@@ -39,6 +39,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -110,82 +111,91 @@ private object Routes {
 fun PartEbApp(repository: LibraryRepository) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
+    val importProgress by repository.importProgress.collectAsStateWithLifecycle(initialValue = null)
     var libraryTab by rememberSaveable { mutableIntStateOf(0) }
     var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
     var libraryBookScrollOffset by rememberSaveable { mutableIntStateOf(0) }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { padding ->
-        NavHost(
-            navController = nav,
-            startDestination = Routes.Startup,
-            modifier = Modifier.padding(padding),
-        ) {
-            composable(Routes.Startup) {
-                StartupRoute(repository) { target ->
-                    nav.navigate(target) {
-                        popUpTo(Routes.Startup) { inclusive = true }
+        Box(Modifier.padding(padding)) {
+            NavHost(
+                navController = nav,
+                startDestination = Routes.Startup,
+            ) {
+                composable(Routes.Startup) {
+                    StartupRoute(repository) { target ->
+                        nav.navigate(target) {
+                            popUpTo(Routes.Startup) { inclusive = true }
+                        }
                     }
                 }
-            }
-            composable(Routes.Import) {
-                ImportScreen(repository, snackbar) {
-                    nav.navigate(Routes.Instrument) {
-                        popUpTo(Routes.Import) { inclusive = true }
+                composable(Routes.Import) {
+                    ImportScreen(repository, snackbar) {
+                        nav.navigate(Routes.Instrument) {
+                            popUpTo(Routes.Import) { inclusive = true }
+                        }
                     }
                 }
-            }
-            composable(Routes.Instrument) {
-                InstrumentScreen(repository) {
-                    nav.navigate(Routes.Library) {
-                        popUpTo(Routes.Instrument) { inclusive = true }
+                composable(Routes.Instrument) {
+                    InstrumentScreen(repository) {
+                        nav.navigate(Routes.Library) {
+                            popUpTo(Routes.Instrument) { inclusive = true }
+                        }
                     }
                 }
+                composable(Routes.Library) {
+                    LibraryScreen(
+                        repository = repository,
+                        tab = libraryTab,
+                        onTabChange = { libraryTab = it },
+                        selectedBookId = librarySelectedBookId,
+                        onSelectedBookIdChange = { librarySelectedBookId = it },
+                        query = librarySearchQuery,
+                        onQueryChange = { librarySearchQuery = it },
+                        bookScrollOffset = libraryBookScrollOffset,
+                        onBookScrollOffsetChange = { libraryBookScrollOffset = it },
+                        openSongDetail = { nav.navigate(Routes.song(it)) },
+                        openPart = { nav.navigate(Routes.viewer(it)) },
+                        openMissing = { nav.navigate(Routes.Missing) },
+                        openSettings = { nav.navigate(Routes.Settings) },
+                    )
+                }
+                composable(
+                    Routes.Song,
+                    arguments = listOf(navArgument("songId") { type = NavType.StringType }),
+                ) { entry ->
+                    SongScreen(
+                        repository = repository,
+                        songId = entry.arguments?.getString("songId").orEmpty(),
+                        goBack = { nav.popBackStack() },
+                        openPart = { nav.navigate(Routes.viewer(it)) },
+                    )
+                }
+                composable(
+                    Routes.Viewer,
+                    arguments = listOf(navArgument("partId") { type = NavType.StringType }),
+                ) { entry ->
+                    PdfViewerScreen(
+                        repository = repository,
+                        partId = Uri.decode(entry.arguments?.getString("partId").orEmpty()),
+                        snackbar = snackbar,
+                        goBack = { nav.popBackStack() },
+                        openPart = { nav.navigate(Routes.viewer(it)) },
+                    )
+                }
+                composable(Routes.Missing) {
+                    MissingPartsScreen(repository, snackbar) { nav.popBackStack() }
+                }
+                composable(Routes.Settings) {
+                    SettingsScreen(repository, snackbar) { nav.popBackStack() }
+                }
             }
-            composable(Routes.Library) {
-                LibraryScreen(
-                    repository = repository,
-                    tab = libraryTab,
-                    onTabChange = { libraryTab = it },
-                    selectedBookId = librarySelectedBookId,
-                    onSelectedBookIdChange = { librarySelectedBookId = it },
-                    query = librarySearchQuery,
-                    onQueryChange = { librarySearchQuery = it },
-                    bookScrollOffset = libraryBookScrollOffset,
-                    onBookScrollOffsetChange = { libraryBookScrollOffset = it },
-                    openSongDetail = { nav.navigate(Routes.song(it)) },
-                    openPart = { nav.navigate(Routes.viewer(it)) },
-                    openMissing = { nav.navigate(Routes.Missing) },
-                    openSettings = { nav.navigate(Routes.Settings) },
+            importProgress?.let {
+                ImportProgressOverlay(
+                    label = it.label,
+                    fraction = it.fraction,
+                    modifier = Modifier.align(Alignment.TopCenter),
                 )
-            }
-            composable(
-                Routes.Song,
-                arguments = listOf(navArgument("songId") { type = NavType.StringType }),
-            ) { entry ->
-                SongScreen(
-                    repository = repository,
-                    songId = entry.arguments?.getString("songId").orEmpty(),
-                    goBack = { nav.popBackStack() },
-                    openPart = { nav.navigate(Routes.viewer(it)) },
-                )
-            }
-            composable(
-                Routes.Viewer,
-                arguments = listOf(navArgument("partId") { type = NavType.StringType }),
-            ) { entry ->
-                PdfViewerScreen(
-                    repository = repository,
-                    partId = Uri.decode(entry.arguments?.getString("partId").orEmpty()),
-                    snackbar = snackbar,
-                    goBack = { nav.popBackStack() },
-                    openPart = { nav.navigate(Routes.viewer(it)) },
-                )
-            }
-            composable(Routes.Missing) {
-                MissingPartsScreen(repository, snackbar) { nav.popBackStack() }
-            }
-            composable(Routes.Settings) {
-                SettingsScreen(repository, snackbar) { nav.popBackStack() }
             }
         }
     }
@@ -208,6 +218,27 @@ private fun StartupRoute(repository: LibraryRepository, route: (String) -> Unit)
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun ImportProgressOverlay(label: String, fraction: Float?, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            if (fraction == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 }
 

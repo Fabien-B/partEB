@@ -3,18 +3,25 @@ package com.eb19.parteb.data
 import android.content.Context
 import android.net.Uri
 import com.eb19.parteb.importer.LibraryImporter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 
 class LibraryRepository(
     private val context: Context,
     private val dao: LibraryDao,
     private val profileStore: ProfileStore,
 ) {
+    private val _importProgress = MutableStateFlow<ImportProgress?>(null)
+
     val songCount: Flow<Int> = dao.observeSongCount()
     val metadata: Flow<LibraryMetadataEntity?> = dao.observeMetadata()
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val instruments: Flow<List<InstrumentEntity>> = dao.observeInstruments()
     val selectedInstrumentId: Flow<String?> = profileStore.selectedInstrumentId
+    val importProgress: StateFlow<ImportProgress?> = _importProgress
 
     fun songsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeSongsForBook(bookId)
     fun allSongs(): Flow<List<SongListItem>> = dao.observeAllSongs()
@@ -26,13 +33,15 @@ class LibraryRepository(
     suspend fun setSelectedInstrument(id: String) = profileStore.setSelectedInstrument(id)
 
     suspend fun importLibrary(uri: Uri): ImportSummary {
-        val summary = LibraryImporter(context, dao).importLibrary(uri)
-        profileStore.clearSelectedInstrument()
-        return summary
+        return runImport {
+            val summary = LibraryImporter(context, dao) { _importProgress.value = it }.importLibrary(uri)
+            profileStore.clearSelectedInstrument()
+            summary
+        }
     }
 
     suspend fun importMissingPdfs(uri: Uri): ImportSummary =
-        LibraryImporter(context, dao).importMissingPdfs(uri)
+        runImport { LibraryImporter(context, dao) { _importProgress.value = it }.importMissingPdfs(uri) }
 
     suspend fun resolvePart(partId: String): ResolvedPart? {
         val part = dao.getPart(partId) ?: return null
@@ -42,9 +51,17 @@ class LibraryRepository(
     }
 
     suspend fun replaceOverride(partId: String, uri: Uri): ImportSummary =
-        LibraryImporter(context, dao).replaceOverride(partId, uri)
+        runImport { LibraryImporter(context, dao) { _importProgress.value = it }.replaceOverride(partId, uri) }
 
     suspend fun removeOverride(partId: String) = dao.deleteOverride(partId)
+
+    private suspend fun runImport(block: suspend () -> ImportSummary): ImportSummary {
+        return try {
+            withContext(Dispatchers.IO) { block() }
+        } finally {
+            _importProgress.value = null
+        }
+    }
 }
 
 data class ImportSummary(
@@ -54,3 +71,12 @@ data class ImportSummary(
     val unavailableParts: Int = 0,
     val message: String = "",
 )
+
+data class ImportProgress(
+    val label: String,
+    val completed: Int = 0,
+    val total: Int = 0,
+) {
+    val fraction: Float?
+        get() = if (total > 0) completed.toFloat() / total.toFloat() else null
+}
