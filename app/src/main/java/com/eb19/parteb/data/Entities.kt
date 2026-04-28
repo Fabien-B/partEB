@@ -15,6 +15,7 @@ data class SongEntity(
 data class BookEntity(
     @PrimaryKey val id: String,
     val name: String,
+    val isProtected: Boolean = false,
 )
 
 @Entity(
@@ -27,6 +28,21 @@ data class BookEntity(
     indices = [Index("songId")],
 )
 data class BookSongEntity(
+    val bookId: String,
+    val songId: String,
+    val no: Int,
+)
+
+@Entity(
+    tableName = "original_book_songs",
+    primaryKeys = ["bookId", "songId"],
+    foreignKeys = [
+        ForeignKey(BookEntity::class, ["id"], ["bookId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(SongEntity::class, ["id"], ["songId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("songId")],
+)
+data class OriginalBookSongEntity(
     val bookId: String,
     val songId: String,
     val no: Int,

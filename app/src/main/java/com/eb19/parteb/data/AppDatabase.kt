@@ -10,13 +10,14 @@ import androidx.room.RoomDatabase
         SongEntity::class,
         BookEntity::class,
         BookSongEntity::class,
+        OriginalBookSongEntity::class,
         InstrumentEntity::class,
         PdfFileEntity::class,
         PartEntity::class,
         UserPartOverrideEntity::class,
         LibraryMetadataEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,7 +32,8 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "parteb.db",
-                ).build().also { instance = it }
+                ).build()
+                    .also { instance = it }
             }
     }
 }

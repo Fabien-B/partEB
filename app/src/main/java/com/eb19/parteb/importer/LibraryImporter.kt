@@ -13,6 +13,7 @@ import com.eb19.parteb.data.LibraryDao
 import com.eb19.parteb.data.LibraryMetadataEntity
 import com.eb19.parteb.data.PartEntity
 import com.eb19.parteb.data.PdfFileEntity
+import com.eb19.parteb.data.OriginalBookSongEntity
 import com.eb19.parteb.data.SongEntity
 import com.eb19.parteb.data.UserPartOverrideEntity
 import com.eb19.parteb.domain.normalizeVoice
@@ -77,6 +78,7 @@ class LibraryImporter(
             songs = manifest.songs,
             books = manifest.books,
             bookSongs = manifest.bookSongs,
+            originalBookSongs = manifest.bookSongs.map { OriginalBookSongEntity(it.bookId, it.songId, it.no) },
             instruments = manifest.instruments,
             pdfFiles = pdfFiles.distinctBy { it.id },
             parts = finalParts,
@@ -180,7 +182,7 @@ class LibraryImporter(
                 val no = bookJson.optInt("no", Int.MIN_VALUE)
                 if (no == Int.MIN_VALUE) throw ImportException("Book number missing for $title")
                 val bookId = slugId(bookName)
-                books[bookId] = BookEntity(bookId, bookName)
+                books[bookId] = BookEntity(bookId, bookName, isProtected = true)
                 bookSongs += BookSongEntity(bookId, songId, no)
             }
 

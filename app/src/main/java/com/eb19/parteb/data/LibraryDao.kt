@@ -32,6 +32,17 @@ interface LibraryDao {
     )
     fun observeSongsForBook(bookId: String): Flow<List<SongListItem>>
 
+    @Query(
+        """
+        SELECT songs.id, songs.title, original_book_songs.no AS bookNo
+        FROM songs
+        INNER JOIN original_book_songs ON songs.id = original_book_songs.songId
+        WHERE original_book_songs.bookId = :bookId
+        ORDER BY original_book_songs.no, songs.title COLLATE NOCASE
+        """
+    )
+    fun observeOriginalSongsForBook(bookId: String): Flow<List<SongListItem>>
+
     @Query("SELECT id, title, NULL AS bookNo FROM songs ORDER BY title COLLATE NOCASE")
     fun observeAllSongs(): Flow<List<SongListItem>>
 
@@ -82,6 +93,18 @@ interface LibraryDao {
     @Query("SELECT * FROM user_part_overrides WHERE partId = :partId")
     suspend fun getOverride(partId: String): UserPartOverrideEntity?
 
+    @Query("SELECT * FROM books WHERE id = :bookId")
+    suspend fun getBook(bookId: String): BookEntity?
+
+    @Query("SELECT * FROM book_songs WHERE bookId = :bookId AND songId = :songId")
+    suspend fun getBookSong(bookId: String, songId: String): BookSongEntity?
+
+    @Query("SELECT COALESCE(MAX(no), 0) FROM book_songs WHERE bookId = :bookId")
+    suspend fun getMaxBookSongNo(bookId: String): Int
+
+    @Query("SELECT * FROM original_book_songs WHERE bookId = :bookId")
+    suspend fun getOriginalBookSongs(bookId: String): List<OriginalBookSongEntity>
+
     @Query("SELECT * FROM parts WHERE pdfArchivePath = :archivePath")
     suspend fun getPartsByArchivePath(archivePath: String): List<PartEntity>
 
@@ -96,6 +119,12 @@ interface LibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBookSongs(items: List<BookSongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertOriginalBookSongs(items: List<OriginalBookSongEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBookSong(item: BookSongEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertInstruments(items: List<InstrumentEntity>)
@@ -133,6 +162,12 @@ interface LibraryDao {
     @Query("DELETE FROM book_songs")
     suspend fun clearBookSongs()
 
+    @Query("DELETE FROM original_book_songs")
+    suspend fun clearOriginalBookSongs()
+
+    @Query("DELETE FROM book_songs WHERE bookId = :bookId")
+    suspend fun clearBookSongsForBook(bookId: String)
+
     @Query("DELETE FROM books")
     suspend fun clearBooks()
 
@@ -148,6 +183,7 @@ interface LibraryDao {
         songs: List<SongEntity>,
         books: List<BookEntity>,
         bookSongs: List<BookSongEntity>,
+        originalBookSongs: List<OriginalBookSongEntity>,
         instruments: List<InstrumentEntity>,
         pdfFiles: List<PdfFileEntity>,
         parts: List<PartEntity>,
@@ -155,6 +191,7 @@ interface LibraryDao {
         clearOverrides()
         clearParts()
         clearPdfFiles()
+        clearOriginalBookSongs()
         clearBookSongs()
         clearBooks()
         clearInstruments()
@@ -164,8 +201,22 @@ interface LibraryDao {
         upsertSongs(songs)
         upsertBooks(books)
         upsertBookSongs(bookSongs)
+        upsertOriginalBookSongs(originalBookSongs)
         upsertInstruments(instruments)
         upsertPdfFiles(pdfFiles)
         upsertParts(parts)
+    }
+
+    @Transaction
+    suspend fun addSongToBook(bookId: String, songId: String) {
+        if (getBookSong(bookId, songId) != null) return
+        insertBookSong(BookSongEntity(bookId, songId, getMaxBookSongNo(bookId) + 1))
+    }
+
+    @Transaction
+    suspend fun revertBookToOriginal(bookId: String) {
+        val originals = getOriginalBookSongs(bookId)
+        clearBookSongsForBook(bookId)
+        upsertBookSongs(originals.map { BookSongEntity(it.bookId, it.songId, it.no) })
     }
 }

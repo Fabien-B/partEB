@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
@@ -55,6 +57,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -250,6 +253,7 @@ private fun ImportProgressOverlay(label: String, fraction: Float?, modifier: Mod
     Card(
         modifier = modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(12.dp),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -358,6 +362,19 @@ private fun LibraryScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val selectedBook = books.firstOrNull { it.id == selectedBookId }
+    var viewOriginalBook by rememberSaveable(selectedBookId) { mutableStateOf(false) }
+    var createBookOpen by remember { mutableStateOf(false) }
+    var addSongOpen by remember { mutableStateOf(false) }
+    var confirmProtectedAdd by remember { mutableStateOf(false) }
+    var confirmRevertBook by remember { mutableStateOf(false) }
+    var bookFabMenuOpen by remember { mutableStateOf(false) }
+    fun requestAddSong() {
+        if (selectedBook?.isProtected == true) {
+            confirmProtectedAdd = true
+        } else {
+            addSongOpen = true
+        }
+    }
     LaunchedEffect(books) {
         if (books.isEmpty()) return@LaunchedEffect
         if (selectedBookId == null) onSelectedBookIdChange(books.first().id)
@@ -377,9 +394,16 @@ private fun LibraryScreen(
         }
     }
     val songs by when (tab) {
-        0 -> selectedBook?.let { repository.songsForBook(it.id) } ?: repository.allSongs()
+        0 -> selectedBook?.let {
+            if (viewOriginalBook && it.isProtected) {
+                repository.originalSongsForBook(it.id)
+            } else {
+                repository.songsForBook(it.id)
+            }
+        } ?: repository.allSongs()
         else -> if (query.isBlank()) repository.allSongs() else repository.searchSongs(query)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val allSongs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -409,7 +433,58 @@ private fun LibraryScreen(
             }
         },
     ) {
-        Scaffold { padding ->
+        Scaffold(
+            floatingActionButton = {
+                if (tab == 0 && selectedBook != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                        Box {
+                            DropdownMenu(
+                                expanded = bookFabMenuOpen,
+                                onDismissRequest = { bookFabMenuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Create book") },
+                                    leadingIcon = {
+                                        Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        bookFabMenuOpen = false
+                                        createBookOpen = true
+                                    },
+                                )
+                                if (selectedBook.isProtected) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (viewOriginalBook) "View edited" else "View original") },
+                                        leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
+                                        onClick = {
+                                            bookFabMenuOpen = false
+                                            viewOriginalBook = !viewOriginalBook
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Revert") },
+                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                        enabled = !viewOriginalBook,
+                                        onClick = {
+                                            bookFabMenuOpen = false
+                                            confirmRevertBook = true
+                                        },
+                                    )
+                                }
+                            }
+                            FloatingActionButton(onClick = { bookFabMenuOpen = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
+                            }
+                        }
+                        if (!viewOriginalBook) {
+                            FloatingActionButton(onClick = { requestAddSong() }) {
+                                Icon(Icons.Filled.Add, contentDescription = "Add song")
+                            }
+                        }
+                    }
+                }
+            },
+        ) { padding ->
             Column(Modifier.padding(padding)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -433,7 +508,17 @@ private fun LibraryScreen(
                         Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Songs") })
                     }
                 }
-                if (tab == 0) BookPicker(books, selectedBook, bookScrollState) { onSelectedBookIdChange(it.id) }
+                if (tab == 0) {
+                    BookPicker(
+                        books = books,
+                        selectedBook = selectedBook,
+                        scrollState = bookScrollState,
+                        onSelect = {
+                            viewOriginalBook = false
+                            onSelectedBookIdChange(it.id)
+                        },
+                    )
+                }
                 if (tab == 1) {
                     OutlinedTextField(
                         value = query,
@@ -460,12 +545,67 @@ private fun LibraryScreen(
             }
         }
     }
+    if (createBookOpen) {
+        CreateBookDialog(
+            onDismiss = { createBookOpen = false },
+            onCreate = { name ->
+                scope.launch {
+                    val id = repository.createBook(name)
+                    createBookOpen = false
+                    onSelectedBookIdChange(id)
+                    onTabChange(0)
+                }
+            },
+        )
+    }
+    if (addSongOpen && selectedBook != null) {
+        AddSongToBookDialog(
+            songs = allSongs,
+            excludedSongIds = songs.map { it.id }.toSet(),
+            onDismiss = { addSongOpen = false },
+            onAdd = { songId ->
+                scope.launch {
+                    repository.addSongToBook(selectedBook.id, songId)
+                    addSongOpen = false
+                    viewOriginalBook = false
+                }
+            },
+        )
+    }
+    if (confirmProtectedAdd && selectedBook != null) {
+        ConfirmDialog(
+            title = "Edit protected book?",
+            text = "This book came from an imported ZIP. Your changes will be kept separately and you can revert to the original later.",
+            confirmText = "Edit",
+            onDismiss = { confirmProtectedAdd = false },
+            onConfirm = {
+                confirmProtectedAdd = false
+                viewOriginalBook = false
+                addSongOpen = true
+            },
+        )
+    }
+    if (confirmRevertBook && selectedBook != null) {
+        ConfirmDialog(
+            title = "Revert book?",
+            text = "This will replace your changes to ${selectedBook.name} with the original imported song list.",
+            confirmText = "Revert",
+            onDismiss = { confirmRevertBook = false },
+            onConfirm = {
+                scope.launch {
+                    repository.revertBookToOriginal(selectedBook.id)
+                    confirmRevertBook = false
+                    viewOriginalBook = false
+                }
+            },
+        )
+    }
 }
 
 @Composable
 private fun BookPicker(
     books: List<BookEntity>,
-    selected: BookEntity?,
+    selectedBook: BookEntity?,
     scrollState: ScrollState,
     onSelect: (BookEntity) -> Unit,
 ) {
@@ -478,12 +618,117 @@ private fun BookPicker(
     ) {
         books.forEach { book ->
             FilterChip(
-                selected = book.id == selected?.id,
+                selected = book.id == selectedBook?.id,
                 onClick = { onSelect(book) },
                 label = { Text(book.name) },
             )
         }
     }
+}
+
+@Composable
+private fun CreateBookDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create book") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Book name") },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onCreate(name) },
+            ) {
+                Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun AddSongToBookDialog(
+    songs: List<SongListItem>,
+    excludedSongIds: Set<String>,
+    onDismiss: () -> Unit,
+    onAdd: (String) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val visibleSongs = remember(songs, excludedSongIds, query) {
+        val availableSongs = songs.filterNot { it.id in excludedSongIds }
+        if (query.isBlank()) {
+            availableSongs
+        } else {
+            availableSongs.filter { it.title.contains(query, ignoreCase = true) }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add song") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Song title") },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Text("X")
+                            }
+                        }
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(visibleSongs) { song ->
+                        ListRow(
+                            title = song.title,
+                            subtitle = "",
+                            onClick = { onAdd(song.id) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirmText: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmText) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

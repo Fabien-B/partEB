@@ -2,6 +2,7 @@ package com.eb19.parteb.data
 
 import android.content.Context
 import android.net.Uri
+import com.eb19.parteb.domain.slugId
 import com.eb19.parteb.importer.LibraryImporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +25,7 @@ class LibraryRepository(
     val importProgress: StateFlow<ImportProgress?> = _importProgress
 
     fun songsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeSongsForBook(bookId)
+    fun originalSongsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeOriginalSongsForBook(bookId)
     fun allSongs(): Flow<List<SongListItem>> = dao.observeAllSongs()
     fun searchSongs(query: String): Flow<List<SongListItem>> = dao.observeSearchSongs(query)
     fun song(songId: String): Flow<SongEntity?> = dao.observeSong(songId)
@@ -54,6 +56,23 @@ class LibraryRepository(
         runImport { LibraryImporter(context, dao) { _importProgress.value = it }.replaceOverride(partId, uri) }
 
     suspend fun removeOverride(partId: String) = dao.deleteOverride(partId)
+
+    suspend fun createBook(name: String): String = withContext(Dispatchers.IO) {
+        val base = slugId(name).ifBlank { "book" }
+        var id = base
+        var suffix = 2
+        while (dao.getBook(id) != null) {
+            id = "${base}_${suffix++}"
+        }
+        dao.upsertBooks(listOf(BookEntity(id = id, name = name.trim(), isProtected = false)))
+        id
+    }
+
+    suspend fun addSongToBook(bookId: String, songId: String) =
+        withContext(Dispatchers.IO) { dao.addSongToBook(bookId, songId) }
+
+    suspend fun revertBookToOriginal(bookId: String) =
+        withContext(Dispatchers.IO) { dao.revertBookToOriginal(bookId) }
 
     private suspend fun runImport(block: suspend () -> ImportSummary): ImportSummary {
         return try {
