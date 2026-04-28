@@ -178,9 +178,11 @@ fun PartEbApp(repository: LibraryRepository) {
 
 @Composable
 private fun StartupRoute(repository: LibraryRepository, route: (String) -> Unit) {
-    val songCount by repository.songCount.collectAsStateWithLifecycle(initialValue = 0)
-    val selectedInstrument by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
+    val loadingInstrument = "__loading__"
+    val songCount by repository.songCount.collectAsStateWithLifecycle(initialValue = -1)
+    val selectedInstrument by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = loadingInstrument)
     LaunchedEffect(songCount, selectedInstrument) {
+        if (songCount < 0 || selectedInstrument == loadingInstrument) return@LaunchedEffect
         route(
             when {
                 songCount == 0 -> Routes.Import

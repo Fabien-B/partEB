@@ -35,6 +35,8 @@ class LibraryImporter(
         val staged = unzip(uri)
         val manifestFile = staged["manifest.json"] ?: throw ImportException("manifest.json is missing")
         val manifest = parseManifest(manifestFile.readText())
+        val importDir = File(context.filesDir, "pdfs_import_${UUID.randomUUID()}").also { it.mkdirs() }
+        val packagedParts = mutableListOf<PackagedPart>()
         val pdfFiles = mutableListOf<PdfFileEntity>()
         val finalParts = mutableListOf<PartEntity>()
 
@@ -48,15 +50,19 @@ class LibraryImporter(
             if (!actualSha.equals(part.sha256, ignoreCase = true)) {
                 throw ImportException("Hash mismatch for ${part.pdfArchivePath}")
             }
-            val stored = copyPdfToInternal(stagedPdf)
+            packagedParts += PackagedPart(part, stagedPdf, actualSha, pageCount(stagedPdf))
+        }
+
+        for (packaged in packagedParts) {
+            val stored = copyPdfToInternal(packaged.file, importDir)
             val pdf = PdfFileEntity(
-                id = actualSha,
-                archivePath = part.pdfArchivePath,
-                sha256 = actualSha,
+                id = packaged.sha256,
+                archivePath = packaged.part.pdfArchivePath,
+                sha256 = packaged.sha256,
                 localPath = stored.absolutePath,
             )
             pdfFiles += pdf
-            finalParts += part.toEntity(pdfFileId = pdf.id, pageCount = pageCount(stored), isAvailable = true)
+            finalParts += packaged.part.toEntity(pdfFileId = pdf.id, pageCount = packaged.pageCount, isAvailable = true)
         }
 
         dao.replaceCatalog(
@@ -68,6 +74,7 @@ class LibraryImporter(
             pdfFiles = pdfFiles.distinctBy { it.id },
             parts = finalParts,
         )
+        cleanupOldPdfStorage(keepDir = importDir)
         return ImportSummary(
             songs = manifest.songs.size,
             parts = finalParts.size,
@@ -204,12 +211,22 @@ class LibraryImporter(
     }
 
     private fun copyPdfToInternal(source: File): File {
-        val dir = File(context.filesDir, "pdfs").also { it.mkdirs() }
+        return copyPdfToInternal(source, File(context.filesDir, "pdfs").also { it.mkdirs() })
+    }
+
+    private fun copyPdfToInternal(source: File, dir: File): File {
+        dir.mkdirs()
         val target = File(dir, "${UUID.randomUUID()}.pdf")
         FileInputStream(source).use { input ->
             FileOutputStream(target).use { output -> input.copyTo(output) }
         }
         return target
+    }
+
+    private fun cleanupOldPdfStorage(keepDir: File) {
+        context.filesDir.listFiles()
+            ?.filter { it.isDirectory && (it.name == "pdfs" || it.name.startsWith("pdfs_import_")) && it != keepDir }
+            ?.forEach { it.deleteRecursively() }
     }
 
     private fun sha256(file: File): String {
@@ -239,6 +256,13 @@ class LibraryImporter(
         val bookSongs: List<BookSongEntity>,
         val instruments: List<InstrumentEntity>,
         val parts: List<ParsedPart>,
+    )
+
+    private data class PackagedPart(
+        val part: ParsedPart,
+        val file: File,
+        val sha256: String,
+        val pageCount: Int?,
     )
 
     private data class ParsedPart(
