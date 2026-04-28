@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -581,7 +582,11 @@ private fun MissingPartsScreen(
     goBack: () -> Unit,
 ) {
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
-    val parts by repository.missingParts(selectedInstrumentId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
+    var filterInstrumentId by remember(selectedInstrumentId) { mutableStateOf(selectedInstrumentId) }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    val selectedFilterInstrument = instruments.firstOrNull { it.id == filterInstrumentId }
+    val parts by repository.missingParts(filterInstrumentId).collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -596,23 +601,84 @@ private fun MissingPartsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Missing parts") },
-                navigationIcon = { TextButton(onClick = goBack) { Text("Back") } },
+                navigationIcon = {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
                 actions = {
-                    TextButton(onClick = { launcher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
-                        Text("Import")
+                    IconButton(onClick = { launcher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = "Import")
                     }
                 },
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding)) {
-            items(parts) { part ->
-                ListRow(
-                    title = "${part.instrumentName} - ${displayVoice(part.voice)}",
-                    subtitle = part.pdfArchivePath,
-                    onClick = {},
-                    enabled = false,
-                )
+        Column(Modifier.padding(padding)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { filterMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(selectedFilterInstrument?.name ?: "All instruments")
+                }
+                DropdownMenu(
+                    expanded = filterMenuOpen,
+                    onDismissRequest = { filterMenuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("All instruments") },
+                        onClick = {
+                            filterMenuOpen = false
+                            filterInstrumentId = null
+                        },
+                    )
+                    instruments.forEach { instrument ->
+                        DropdownMenuItem(
+                            text = { Text(instrument.name) },
+                            onClick = {
+                                filterMenuOpen = false
+                                filterInstrumentId = instrument.id
+                            },
+                        )
+                    }
+                }
+            }
+            if (parts.isEmpty()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("No missing parts", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            if (selectedFilterInstrument == null) {
+                                "Every installed instrument has its PDFs."
+                            } else {
+                                "${selectedFilterInstrument.name} has all its PDFs."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn {
+                    items(parts) { part ->
+                        ListRow(
+                            title = "${part.instrumentName} - ${displayVoice(part.voice)}",
+                            subtitle = part.pdfArchivePath,
+                            onClick = {},
+                            enabled = false,
+                        )
+                    }
+                }
             }
         }
     }
