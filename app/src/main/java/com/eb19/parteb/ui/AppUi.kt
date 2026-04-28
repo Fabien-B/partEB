@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.MoreVert
@@ -771,86 +772,84 @@ private fun PdfViewerScreen(
             }
         }
         if (controlsVisible) {
-            Row(
+            TopAppBar(
+                title = { Text(title) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(onClick = goBack) { Text("Back") }
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Button(onClick = { partSelectorOpen = true }) {
-                    Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = "Parts")
-                }
-                OutlinedButton(onClick = { rotationDegrees = (rotationDegrees + 90) % 360 }) {
-                    Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate")
-                }
-                Box {
-                    OutlinedButton(onClick = { overflowOpen = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    .align(Alignment.TopCenter),
+                navigationIcon = {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                    DropdownMenu(
-                        expanded = overflowOpen,
-                        onDismissRequest = { overflowOpen = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Replace Part") },
-                            onClick = {
-                                overflowOpen = false
-                                replaceLauncher.launch(arrayOf("application/pdf"))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Report Issue") },
-                            onClick = {
-                                overflowOpen = false
-                                reportPartIssue(
-                                    context = context,
-                                    songTitle = viewerSong?.title ?: "Unknown song",
-                                    part = currentPart,
+                },
+                actions = {
+                    IconButton(onClick = { partSelectorOpen = true }) {
+                        Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = "Parts")
+                    }
+                    IconButton(onClick = { rotationDegrees = (rotationDegrees + 90) % 360 }) {
+                        Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate")
+                    }
+                    Box {
+                        IconButton(onClick = { overflowOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                        }
+                        DropdownMenu(
+                            expanded = overflowOpen,
+                            onDismissRequest = { overflowOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Replace Part") },
+                                onClick = {
+                                    overflowOpen = false
+                                    replaceLauncher.launch(arrayOf("application/pdf"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Report Issue") },
+                                onClick = {
+                                    overflowOpen = false
+                                    reportPartIssue(
+                                        context = context,
+                                        songTitle = viewerSong?.title ?: "Unknown song",
+                                        part = currentPart,
+                                    )
+                                },
+                            )
+                            if (overridePath != null && officialPath != null && !preferOriginal) {
+                                DropdownMenuItem(
+                                    text = { Text("View Original") },
+                                    onClick = {
+                                        overflowOpen = false
+                                        preferOriginal = true
+                                    },
                                 )
-                            },
-                        )
-                        if (overridePath != null && officialPath != null && !preferOriginal) {
-                            DropdownMenuItem(
-                                text = { Text("View Original") },
-                                onClick = {
-                                    overflowOpen = false
-                                    preferOriginal = true
-                                },
-                            )
-                        }
-                        if (overridePath != null && preferOriginal) {
-                            DropdownMenuItem(
-                                text = { Text("Return to My Version") },
-                                onClick = {
-                                    overflowOpen = false
-                                    preferOriginal = false
-                                },
-                            )
-                        }
-                        if (overridePath != null) {
-                            DropdownMenuItem(
-                                text = { Text("Remove My Version") },
-                                onClick = {
-                                    overflowOpen = false
-                                    scope.launch {
-                                        repository.removeOverride(partId)
+                            }
+                            if (overridePath != null && preferOriginal) {
+                                DropdownMenuItem(
+                                    text = { Text("Return to My Version") },
+                                    onClick = {
+                                        overflowOpen = false
                                         preferOriginal = false
-                                        reloadToken += 1
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
+                            if (overridePath != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Remove My Version") },
+                                    onClick = {
+                                        overflowOpen = false
+                                        scope.launch {
+                                            repository.removeOverride(partId)
+                                            preferOriginal = false
+                                            reloadToken += 1
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
-                }
-            }
+                },
+            )
         }
     }
     if (partSelectorOpen) {
