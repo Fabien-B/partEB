@@ -38,8 +38,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -885,6 +890,9 @@ private fun PdfViewerScreen(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Replace Part") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.UploadFile, contentDescription = null)
+                                },
                                 onClick = {
                                     overflowOpen = false
                                     replaceLauncher.launch(arrayOf("application/pdf"))
@@ -892,6 +900,9 @@ private fun PdfViewerScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("Report Issue") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.ReportProblem, contentDescription = null)
+                                },
                                 onClick = {
                                     overflowOpen = false
                                     reportPartIssue(
@@ -904,6 +915,9 @@ private fun PdfViewerScreen(
                             if (overridePath != null && officialPath != null && !preferOriginal) {
                                 DropdownMenuItem(
                                     text = { Text("View Original") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Restore, contentDescription = null)
+                                    },
                                     onClick = {
                                         overflowOpen = false
                                         preferOriginal = true
@@ -913,6 +927,9 @@ private fun PdfViewerScreen(
                             if (overridePath != null && preferOriginal) {
                                 DropdownMenuItem(
                                     text = { Text("Return to My Version") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.SwapHoriz, contentDescription = null)
+                                    },
                                     onClick = {
                                         overflowOpen = false
                                         preferOriginal = false
@@ -920,8 +937,12 @@ private fun PdfViewerScreen(
                                 )
                             }
                             if (overridePath != null) {
+                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text("Remove My Version") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Delete, contentDescription = null)
+                                    },
                                     onClick = {
                                         overflowOpen = false
                                         scope.launch {
