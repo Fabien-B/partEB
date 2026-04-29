@@ -442,11 +442,22 @@ private fun LibraryScreen(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet {
-                Text(
-                    text = "PartEB",
+                Row(
                     modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.titleLarge,
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(
+                        bitmap = appIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp),
+                        contentScale = ContentScale.Crop,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "PartEB",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
                 NavigationDrawerItem(
                     label = { Text("Missing parts") },
                     selected = false,
