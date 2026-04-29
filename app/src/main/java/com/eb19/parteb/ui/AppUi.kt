@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -1116,7 +1118,7 @@ private fun MissingPartsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsScreen(
     repository: LibraryRepository,
@@ -1127,7 +1129,6 @@ private fun SettingsScreen(
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val selectedInstrument = instruments.firstOrNull { it.id == selectedId }
-    var instrumentMenuOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val importLibrary = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -1169,27 +1170,23 @@ private fun SettingsScreen(
             }
             HorizontalDivider()
             Text("Selected instrument", style = MaterialTheme.typography.titleMedium)
-            Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(
-                    onClick = { instrumentMenuOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = instruments.isNotEmpty(),
-                ) {
-                    Text(selectedInstrument?.name ?: "Choose instrument")
-                }
-                DropdownMenu(
-                    expanded = instrumentMenuOpen,
-                    onDismissRequest = { instrumentMenuOpen = false },
-                ) {
-                    instruments.forEach { instrument ->
-                        DropdownMenuItem(
-                            text = { Text(instrument.name) },
-                            onClick = {
-                                instrumentMenuOpen = false
-                                scope.launch { repository.setSelectedInstrument(instrument.id) }
-                            },
-                        )
-                    }
+            Text(
+                selectedInstrument?.name ?: "Choose the default part to open from song lists.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                instruments.forEach { instrument ->
+                    FilterChip(
+                        selected = instrument.id == selectedId,
+                        onClick = {
+                            scope.launch { repository.setSelectedInstrument(instrument.id) }
+                        },
+                        label = { Text(instrument.name) },
+                    )
                 }
             }
         }
