@@ -413,6 +413,19 @@ private fun LibraryScreen(
         else -> if (query.isBlank()) repository.allSongs() else repository.searchSongs(query)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val allSongs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
+    val editedBookSongs by selectedBook?.let { repository.songsForBook(it.id) }
+        ?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) }
+    val originalBookSongs by selectedBook?.takeIf { it.isProtected }?.let { repository.originalSongsForBook(it.id) }
+        ?.collectAsStateWithLifecycle(initialValue = emptyList())
+        ?: remember { mutableStateOf(emptyList()) }
+    val bookHasChanges = selectedBook?.isProtected == true &&
+        editedBookSongs.map { it.id } != originalBookSongs.map { it.id }
+    LaunchedEffect(bookHasChanges, viewOriginalBook) {
+        if (viewOriginalBook && !bookHasChanges) {
+            viewOriginalBook = false
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -465,6 +478,7 @@ private fun LibraryScreen(
                                     DropdownMenuItem(
                                         text = { Text(if (viewOriginalBook) "View edited" else "View original") },
                                         leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
+                                        enabled = bookHasChanges,
                                         onClick = {
                                             bookFabMenuOpen = false
                                             viewOriginalBook = !viewOriginalBook
@@ -473,7 +487,7 @@ private fun LibraryScreen(
                                     DropdownMenuItem(
                                         text = { Text("Revert") },
                                         leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                                        enabled = !viewOriginalBook,
+                                        enabled = !viewOriginalBook && bookHasChanges,
                                         onClick = {
                                             bookFabMenuOpen = false
                                             confirmRevertBook = true
