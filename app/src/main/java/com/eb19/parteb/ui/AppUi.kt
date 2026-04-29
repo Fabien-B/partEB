@@ -3,6 +3,7 @@ package com.eb19.parteb.ui
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -108,6 +109,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -368,6 +370,13 @@ private fun LibraryScreen(
     var bookScrollRestored by remember { mutableStateOf(bookScrollOffset == 0) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val appIcon = remember(context) {
+        context.packageManager
+            .getApplicationIcon(context.applicationInfo)
+            .toBitmap(width = 96, height = 96, config = Bitmap.Config.ARGB_8888)
+            .asImageBitmap()
+    }
     val selectedBook = books.firstOrNull { it.id == selectedBookId }
     var viewOriginalBook by rememberSaveable(selectedBookId) { mutableStateOf(false) }
     var createBookOpen by remember { mutableStateOf(false) }
@@ -538,7 +547,12 @@ private fun LibraryScreen(
                             .clickable { scope.launch { drawerState.open() } },
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("P", style = MaterialTheme.typography.titleLarge)
+                            Image(
+                                bitmap = appIcon,
+                                contentDescription = "Menu",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                            )
                         }
                     }
                     TabRow(
