@@ -110,6 +110,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -124,6 +125,7 @@ import com.eb19.parteb.data.ImportSummary
 import com.eb19.parteb.data.InstrumentEntity
 import com.eb19.parteb.data.LibraryRepository
 import com.eb19.parteb.data.PartWithInstrument
+import com.eb19.parteb.data.SessionRole
 import com.eb19.parteb.data.SongListItem
 import com.eb19.parteb.domain.displayVoice
 import com.eb19.parteb.pdf.PdfPageRenderer
@@ -136,6 +138,8 @@ private object Routes {
     const val Instrument = "instrument"
     const val Library = "library"
     const val Missing = "missing-parts"
+    const val CreateSession = "create-session"
+    const val Session = "session"
     const val Settings = "settings"
     const val Song = "song/{songId}"
     const val Viewer = "viewer/{partId}"
@@ -149,10 +153,20 @@ fun PartEbApp(repository: LibraryRepository) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val importProgress by repository.importProgress.collectAsStateWithLifecycle(initialValue = null)
+    val session by repository.session.collectAsStateWithLifecycle()
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     var libraryTab by rememberSaveable { mutableIntStateOf(0) }
     var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
     var libraryBookScrollOffset by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(session, displayName, selectedInstrumentId) {
+        repository.syncLocalSessionParticipant(displayName, selectedInstrumentId)
+    }
+    fun openSong(songId: String) {
+        repository.setLocalSong(songId)
+        nav.navigate(Routes.song(songId))
+    }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         contentWindowInsets = WindowInsets(0),
@@ -194,10 +208,29 @@ fun PartEbApp(repository: LibraryRepository) {
                         onQueryChange = { librarySearchQuery = it },
                         bookScrollOffset = libraryBookScrollOffset,
                         onBookScrollOffsetChange = { libraryBookScrollOffset = it },
-                        openSongDetail = { nav.navigate(Routes.song(it)) },
+                        openSongDetail = ::openSong,
                         openPart = { nav.navigate(Routes.viewer(it)) },
                         openMissing = { nav.navigate(Routes.Missing) },
+                        openSession = { nav.navigate(if (session == null) Routes.CreateSession else Routes.Session) },
                         openSettings = { nav.navigate(Routes.Settings) },
+                    )
+                }
+                composable(Routes.CreateSession) {
+                    CreateSessionScreen(
+                        repository = repository,
+                        goBack = { nav.popBackStack() },
+                        onCreated = {
+                            nav.navigate(Routes.Session) {
+                                popUpTo(Routes.CreateSession) { inclusive = true }
+                            }
+                        },
+                    )
+                }
+                composable(Routes.Session) {
+                    SessionScreen(
+                        repository = repository,
+                        goBack = { nav.popBackStack() },
+                        openSong = ::openSong,
                     )
                 }
                 composable(
@@ -366,9 +399,13 @@ private fun LibraryScreen(
     openSongDetail: (String) -> Unit,
     openPart: (String) -> Unit,
     openMissing: () -> Unit,
+    openSession: () -> Unit,
     openSettings: () -> Unit,
 ) {
     val books by repository.books.collectAsStateWithLifecycle(initialValue = emptyList())
+    val session by repository.session.collectAsStateWithLifecycle()
+    val localSongId by repository.localSongId.collectAsStateWithLifecycle()
+    val allSongs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedInstrument by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val bookScrollState = remember { ScrollState(bookScrollOffset) }
     var bookScrollRestored by remember { mutableStateOf(bookScrollOffset == 0) }
@@ -425,7 +462,6 @@ private fun LibraryScreen(
         } ?: repository.allSongs()
         else -> if (query.isBlank()) repository.allSongs() else repository.searchSongs(query)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val allSongs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
     val editedBookSongs by selectedBook?.let { repository.songsForBook(it.id) }
         ?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) }
@@ -461,6 +497,14 @@ private fun LibraryScreen(
                     )
                 }
                 NavigationDrawerItem(
+                    label = { Text(if (session == null) "Create session" else "Session") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        openSession()
+                    },
+                )
+                NavigationDrawerItem(
                     label = { Text("Missing parts") },
                     selected = false,
                     onClick = {
@@ -476,6 +520,29 @@ private fun LibraryScreen(
                         openSettings()
                     },
                 )
+                session?.let {
+                    val totalUsers = it.participants.size
+                    val syncedUsers = if (it.currentSongId == null) {
+                        0
+                    } else {
+                        it.participants.count { participant -> participant.localSongId == it.currentSongId }
+                    }
+                    HorizontalDivider()
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(it.name, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Song: ${songTitle(allSongs, it.currentSongId) ?: "-"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            "Users: $syncedUsers/$totalUsers",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
             }
         },
     ) {
@@ -589,6 +656,16 @@ private fun LibraryScreen(
                         },
                     )
                 }
+                if (session?.currentSongId != null && localSongId != session?.currentSongId) {
+                    OutlinedButton(
+                        onClick = { repository.returnToSessionSong()?.let(openSongDetail) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text("Return to session song")
+                    }
+                }
                 if (tab == 1) {
                     OutlinedTextField(
                         value = query,
@@ -645,12 +722,23 @@ private fun LibraryScreen(
                         }
                     }
                 } else {
+                    val canSetSessionSong = session?.role == SessionRole.Master
+                    val currentSessionSongId = session?.currentSongId
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 300.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(songs) { song ->
-                            SongRow(repository, song, selectedInstrument, openSongDetail, openPart)
+                            SongRow(
+                                repository = repository,
+                                song = song,
+                                selectedInstrumentId = selectedInstrument,
+                                openSongDetail = openSongDetail,
+                                openPart = openPart,
+                                canSetSessionSong = canSetSessionSong,
+                                isSessionSong = song.id == currentSessionSongId,
+                                onSetSessionSong = { repository.setSessionSong(song.id) },
+                            )
                         }
                     }
                 }
@@ -888,6 +976,216 @@ private fun ConfirmDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreateSessionScreen(
+    repository: LibraryRepository,
+    goBack: () -> Unit,
+    onCreated: () -> Unit,
+) {
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
+    var sessionName by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Create session") },
+                navigationIcon = {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedTextField(
+                value = sessionName,
+                onValueChange = { sessionName = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Session name") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Master password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Button(
+                enabled = sessionName.isNotBlank() && password.isNotBlank(),
+                onClick = {
+                    repository.createSession(
+                        name = sessionName,
+                        password = password,
+                        displayName = displayName,
+                        instrumentId = selectedInstrumentId,
+                    )
+                    onCreated()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Create")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SessionScreen(
+    repository: LibraryRepository,
+    goBack: () -> Unit,
+    openSong: (String) -> Unit,
+) {
+    val session by repository.session.collectAsStateWithLifecycle()
+    val localSongId by repository.localSongId.collectAsStateWithLifecycle()
+    val songs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
+    val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordError by rememberSaveable { mutableStateOf(false) }
+    val currentSongTitle = songTitle(songs, session?.currentSongId)
+    val localSongTitle = songTitle(songs, localSongId)
+    val activeSession = session
+    val activeLocalSongId = localSongId
+    val outOfSync = activeSession?.currentSongId != null && activeLocalSongId != activeSession.currentSongId
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Session") },
+                navigationIcon = {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (activeSession == null) {
+            Box(
+                Modifier
+                    .padding(padding)
+                    .fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Not connected to a session")
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.padding(padding),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(activeSession.name, style = MaterialTheme.typography.headlineSmall)
+                        Text("Role: ${if (activeSession.role == SessionRole.Master) "Master" else "Musician"}")
+                        Text("Session song: ${currentSongTitle ?: "-"}")
+                        Text("Local song: ${localSongTitle ?: "-"}")
+                        if (outOfSync) {
+                            Button(
+                                onClick = { repository.returnToSessionSong()?.let(openSong) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Return to session song")
+                            }
+                        }
+                        if (activeSession.role == SessionRole.Master) {
+                            if (activeLocalSongId != null && activeLocalSongId != activeSession.currentSongId) {
+                                Button(
+                                    onClick = {
+                                        repository.setSessionSong(activeLocalSongId)
+                                        openSong(activeLocalSongId)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("Use local song as session song")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    repository.leaveSession()
+                                    goBack()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("End session")
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = {
+                                    password = it
+                                    passwordError = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Master password") },
+                                singleLine = true,
+                                isError = passwordError,
+                                visualTransformation = PasswordVisualTransformation(),
+                            )
+                            Button(
+                                enabled = password.isNotBlank(),
+                                onClick = {
+                                    passwordError = !repository.becomeMaster(password)
+                                    if (!passwordError) password = ""
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Become master")
+                            }
+                            if (passwordError) {
+                                Text("Wrong password", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                repository.leaveSession()
+                                goBack()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Leave session")
+                        }
+                    }
+                }
+                item { SectionTitle("Connected users") }
+                items(activeSession.participants) { participant ->
+                    val status = when {
+                        activeSession.currentSongId == null -> "No session song"
+                        participant.localSongId == activeSession.currentSongId -> "In sync"
+                        else -> "Out of sync"
+                    }
+                    ListRow(
+                        title = "${participant.displayName}${if (participant.isMaster) " - Master" else ""}",
+                        subtitle = listOf(
+                            instrumentName(instruments, participant.instrumentId) ?: "No instrument",
+                            songTitle(songs, participant.localSongId) ?: "No local song",
+                            status,
+                        ).joinToString(" - "),
+                        onClick = {},
+                        enabled = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SongRow(
     repository: LibraryRepository,
@@ -895,6 +1193,9 @@ private fun SongRow(
     selectedInstrumentId: String?,
     openSongDetail: (String) -> Unit,
     openPart: (String) -> Unit,
+    canSetSessionSong: Boolean = false,
+    isSessionSong: Boolean = false,
+    onSetSessionSong: () -> Unit = {},
 ) {
     val parts by repository.partsForSong(song.id).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedParts = parts.filter { it.instrumentId == selectedInstrumentId }
@@ -914,6 +1215,19 @@ private fun SongRow(
         subtitle = subtitle,
         onClick = {
             if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
+        },
+        trailing = {
+            if (canSetSessionSong) {
+                IconButton(
+                    enabled = !isSessionSong,
+                    onClick = onSetSessionSong,
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = if (isSessionSong) "Current session song" else "Set session song",
+                    )
+                }
+            }
         },
     )
 }
@@ -971,6 +1285,9 @@ private fun SongScreen(
     val parts by repository.partsForSong(songId).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val grouped = parts.groupBy { it.instrumentName }
+    LaunchedEffect(songId) {
+        repository.setLocalSong(songId)
+    }
 
     Scaffold(
         topBar = {
@@ -1179,9 +1496,11 @@ private fun SettingsScreen(
     goBack: () -> Unit,
 ) {
     val metadata by repository.metadata.collectAsStateWithLifecycle(initialValue = null)
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val selectedInstrument = instruments.firstOrNull { it.id == selectedId }
+    var editableDisplayName by rememberSaveable(displayName) { mutableStateOf(displayName) }
     val scope = rememberCoroutineScope()
     val importLibrary = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -1222,6 +1541,21 @@ private fun SettingsScreen(
                 Text("Import library ZIP")
             }
             HorizontalDivider()
+            Text("User", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = editableDisplayName,
+                onValueChange = { editableDisplayName = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Display name") },
+                singleLine = true,
+            )
+            Button(
+                enabled = editableDisplayName.isNotBlank() && editableDisplayName.trim() != displayName,
+                onClick = { scope.launch { repository.setDisplayName(editableDisplayName) } },
+            ) {
+                Text("Save display name")
+            }
+            HorizontalDivider()
             Text("Selected instrument", style = MaterialTheme.typography.titleMedium)
             Text(
                 selectedInstrument?.name ?: "Choose the default part to open from song lists.",
@@ -1257,6 +1591,7 @@ private fun PdfViewerScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val session by repository.session.collectAsStateWithLifecycle()
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     var resolvedPath by remember(partId) { mutableStateOf<String?>(null) }
     var officialPath by remember(partId) { mutableStateOf<String?>(null) }
@@ -1294,6 +1629,7 @@ private fun PdfViewerScreen(
             return@LaunchedEffect
         }
         songId = resolved.part.songId
+        repository.setLocalSong(resolved.part.songId)
         title = "${resolved.part.instrumentName} - ${displayVoice(resolved.part.voice)}"
         val nextOfficialPath = resolved.officialPdf?.localPath
         val nextOverridePath = resolved.overridePdf?.localPath
@@ -1400,6 +1736,20 @@ private fun PdfViewerScreen(
                                     )
                                 },
                             )
+                            if (session?.role == SessionRole.Master && songId != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Set Session Song") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Check, contentDescription = null)
+                                    },
+                                    enabled = songId != session?.currentSongId,
+                                    onClick = {
+                                        val nextSongId = songId ?: return@DropdownMenuItem
+                                        overflowOpen = false
+                                        repository.setSessionSong(nextSongId)
+                                    },
+                                )
+                            }
                             if (overridePath != null && officialPath != null && !preferOriginal) {
                                 DropdownMenuItem(
                                     text = { Text("View Original") },
@@ -1642,6 +1992,7 @@ private fun ListRow(
     onClick: () -> Unit,
     enabled: Boolean = true,
     selected: Boolean = false,
+    trailing: @Composable () -> Unit = {},
 ) {
     Card(
         modifier = Modifier
@@ -1669,6 +2020,7 @@ private fun ListRow(
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            trailing()
         }
     }
 }
@@ -1677,6 +2029,12 @@ private fun importMessage(summary: ImportSummary): String =
     summary.message.ifBlank {
         "${summary.songs} song(s), ${summary.pdfsImported} PDF(s), ${summary.unavailableParts} missing"
     }
+
+private fun songTitle(songs: List<SongListItem>, songId: String?): String? =
+    songId?.let { id -> songs.firstOrNull { it.id == id }?.title ?: id }
+
+private fun instrumentName(instruments: List<InstrumentEntity>, instrumentId: String?): String? =
+    instrumentId?.let { id -> instruments.firstOrNull { it.id == id }?.name ?: id }
 
 private fun reportSongIssue(context: Context, songTitle: String) {
     val body = """

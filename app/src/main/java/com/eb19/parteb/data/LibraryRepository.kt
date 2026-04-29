@@ -16,13 +16,18 @@ class LibraryRepository(
     private val profileStore: ProfileStore,
 ) {
     private val _importProgress = MutableStateFlow<ImportProgress?>(null)
+    private val _session = MutableStateFlow<SessionState?>(null)
+    private val _localSongId = MutableStateFlow<String?>(null)
 
     val songCount: Flow<Int> = dao.observeSongCount()
     val metadata: Flow<LibraryMetadataEntity?> = dao.observeMetadata()
     val books: Flow<List<BookEntity>> = dao.observeBooks()
     val instruments: Flow<List<InstrumentEntity>> = dao.observeInstruments()
     val selectedInstrumentId: Flow<String?> = profileStore.selectedInstrumentId
+    val displayName: Flow<String> = profileStore.displayName
     val importProgress: StateFlow<ImportProgress?> = _importProgress
+    val session: StateFlow<SessionState?> = _session
+    val localSongId: StateFlow<String?> = _localSongId
 
     fun songsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeSongsForBook(bookId)
     fun originalSongsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeOriginalSongsForBook(bookId)
@@ -33,6 +38,71 @@ class LibraryRepository(
     fun missingParts(instrumentId: String?): Flow<List<PartWithInstrument>> = dao.observeMissingParts(instrumentId)
 
     suspend fun setSelectedInstrument(id: String) = profileStore.setSelectedInstrument(id)
+    suspend fun setDisplayName(name: String) = profileStore.setDisplayName(name)
+
+    fun setLocalSong(songId: String?) {
+        _localSongId.value = songId
+        _session.value = _session.value?.withLocalParticipant { copy(localSongId = songId) }
+    }
+
+    fun syncLocalSessionParticipant(displayName: String, instrumentId: String?) {
+        val session = _session.value ?: return
+        val updated = session.withLocalParticipant {
+            val next = copy(
+                displayName = displayName,
+                instrumentId = instrumentId,
+                localSongId = _localSongId.value,
+                isMaster = session.role == SessionRole.Master,
+            )
+            if (next == this) this else next
+        }
+        if (updated != session) _session.value = updated
+    }
+
+    fun createSession(name: String, password: String, displayName: String, instrumentId: String?) {
+        val userId = "local"
+        _session.value = SessionState(
+            name = name.trim().ifBlank { "Session" },
+            password = password,
+            currentSongId = _localSongId.value,
+            role = SessionRole.Master,
+            localUserId = userId,
+            participants = listOf(
+                SessionParticipant(
+                    id = userId,
+                    displayName = displayName,
+                    instrumentId = instrumentId,
+                    localSongId = _localSongId.value,
+                    isMaster = true,
+                ),
+            ),
+        )
+    }
+
+    fun leaveSession() {
+        _session.value = null
+    }
+
+    fun becomeMaster(password: String): Boolean {
+        val session = _session.value ?: return false
+        if (password != session.password) return false
+        _session.value = session.copy(role = SessionRole.Master).withLocalParticipant { copy(isMaster = true) }
+        return true
+    }
+
+    fun setSessionSong(songId: String) {
+        val session = _session.value ?: return
+        if (session.role != SessionRole.Master) return
+        _localSongId.value = songId
+        _session.value = session.copy(currentSongId = songId)
+            .withParticipants { copy(localSongId = songId) }
+    }
+
+    fun returnToSessionSong(): String? {
+        val songId = _session.value?.currentSongId ?: return null
+        setLocalSong(songId)
+        return songId
+    }
 
     suspend fun importLibrary(uri: Uri): ImportSummary {
         return runImport {
@@ -94,6 +164,31 @@ class LibraryRepository(
         }
     }
 }
+
+enum class SessionRole { Musician, Master }
+
+data class SessionState(
+    val name: String,
+    val password: String,
+    val currentSongId: String?,
+    val role: SessionRole,
+    val localUserId: String,
+    val participants: List<SessionParticipant>,
+) {
+    fun withLocalParticipant(update: SessionParticipant.() -> SessionParticipant): SessionState =
+        copy(participants = participants.map { if (it.id == localUserId) it.update() else it })
+
+    fun withParticipants(update: SessionParticipant.() -> SessionParticipant): SessionState =
+        copy(participants = participants.map { it.update() })
+}
+
+data class SessionParticipant(
+    val id: String,
+    val displayName: String,
+    val instrumentId: String?,
+    val localSongId: String?,
+    val isMaster: Boolean,
+)
 
 data class ImportSummary(
     val songs: Int = 0,

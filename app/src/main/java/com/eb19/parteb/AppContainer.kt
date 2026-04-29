@@ -11,4 +11,14 @@ class AppContainer(context: Context) {
     private val profileStore = ProfileStore(appContext)
 
     val repository = LibraryRepository(appContext, database.libraryDao(), profileStore)
+
+    companion object {
+        @Volatile
+        private var instance: AppContainer? = null
+
+        fun get(context: Context): AppContainer =
+            instance ?: synchronized(this) {
+                instance ?: AppContainer(context.applicationContext).also { instance = it }
+            }
+    }
 }
