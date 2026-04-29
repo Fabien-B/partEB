@@ -1140,7 +1140,16 @@ private fun SettingsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
-                navigationIcon = { TextButton(onClick = goBack) { Text("Back") } },
+                navigationIcon = {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { importLibrary.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
+                        Icon(Icons.Filled.FileDownload, contentDescription = "Import library ZIP")
+                    }
+                },
             )
         },
     ) { padding ->
@@ -1153,7 +1162,9 @@ private fun SettingsScreen(
         ) {
             Text("Library", style = MaterialTheme.typography.titleMedium)
             Text("Version ${metadata?.version ?: "-"} - ${metadata?.date ?: "-"}")
-            Button(onClick = { importLibrary.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
+            OutlinedButton(onClick = { importLibrary.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
+                Icon(Icons.Filled.FileDownload, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
                 Text("Import library ZIP")
             }
             HorizontalDivider()
