@@ -71,6 +71,15 @@ class LibraryRepository(
     suspend fun addSongToBook(bookId: String, songId: String) =
         withContext(Dispatchers.IO) { dao.addSongToBook(bookId, songId) }
 
+    suspend fun addSongsToBook(bookId: String, songIds: List<String>) =
+        withContext(Dispatchers.IO) { dao.addSongsToBook(bookId, songIds) }
+
+    suspend fun removeSongFromBook(bookId: String, songId: String) =
+        withContext(Dispatchers.IO) { dao.removeSongFromBook(bookId, songId) }
+
+    suspend fun moveBookSong(bookId: String, songId: String, direction: Int) =
+        withContext(Dispatchers.IO) { dao.moveBookSong(bookId, songId, direction) }
+
     suspend fun revertBookToOriginal(bookId: String) =
         withContext(Dispatchers.IO) { dao.revertBookToOriginal(bookId) }
 

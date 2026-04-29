@@ -99,6 +99,9 @@ interface LibraryDao {
     @Query("SELECT * FROM book_songs WHERE bookId = :bookId AND songId = :songId")
     suspend fun getBookSong(bookId: String, songId: String): BookSongEntity?
 
+    @Query("SELECT * FROM book_songs WHERE bookId = :bookId ORDER BY no, songId COLLATE NOCASE")
+    suspend fun getBookSongsForBook(bookId: String): List<BookSongEntity>
+
     @Query("SELECT COALESCE(MAX(no), 0) FROM book_songs WHERE bookId = :bookId")
     suspend fun getMaxBookSongNo(bookId: String): Int
 
@@ -168,6 +171,9 @@ interface LibraryDao {
     @Query("DELETE FROM book_songs WHERE bookId = :bookId")
     suspend fun clearBookSongsForBook(bookId: String)
 
+    @Query("DELETE FROM book_songs WHERE bookId = :bookId AND songId = :songId")
+    suspend fun deleteBookSong(bookId: String, songId: String)
+
     @Query("DELETE FROM books WHERE id = :bookId")
     suspend fun deleteBook(bookId: String)
 
@@ -217,9 +223,42 @@ interface LibraryDao {
     }
 
     @Transaction
+    suspend fun addSongsToBook(bookId: String, songIds: List<String>) {
+        var nextNo = getMaxBookSongNo(bookId) + 1
+        songIds.distinct().forEach { songId ->
+            if (getBookSong(bookId, songId) == null) {
+                insertBookSong(BookSongEntity(bookId, songId, nextNo++))
+            }
+        }
+    }
+
+    @Transaction
+    suspend fun removeSongFromBook(bookId: String, songId: String) {
+        deleteBookSong(bookId, songId)
+        renumberBookSongs(bookId)
+    }
+
+    @Transaction
+    suspend fun moveBookSong(bookId: String, songId: String, direction: Int) {
+        val current = getBookSongsForBook(bookId).toMutableList()
+        val from = current.indexOfFirst { it.songId == songId }
+        if (from == -1) return
+        val to = (from + direction).coerceIn(current.indices)
+        if (from == to) return
+        val item = current.removeAt(from)
+        current.add(to, item)
+        upsertBookSongs(current.mapIndexed { index, song -> song.copy(no = index + 1) })
+    }
+
+    @Transaction
     suspend fun revertBookToOriginal(bookId: String) {
         val originals = getOriginalBookSongs(bookId)
         clearBookSongsForBook(bookId)
         upsertBookSongs(originals.map { BookSongEntity(it.bookId, it.songId, it.no) })
+    }
+
+    private suspend fun renumberBookSongs(bookId: String) {
+        val songs = getBookSongsForBook(bookId)
+        upsertBookSongs(songs.mapIndexed { index, song -> song.copy(no = index + 1) })
     }
 }

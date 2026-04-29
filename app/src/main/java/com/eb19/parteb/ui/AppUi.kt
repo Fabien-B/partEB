@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,9 +41,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Restore
@@ -52,6 +57,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -370,11 +376,12 @@ private fun LibraryScreen(
     var confirmRevertBook by remember { mutableStateOf(false) }
     var confirmRemoveBook by remember { mutableStateOf(false) }
     var bookFabMenuOpen by remember { mutableStateOf(false) }
-    fun requestAddSong() {
+    var bookEditMode by rememberSaveable(selectedBookId) { mutableStateOf(false) }
+    fun requestEditBook() {
         if (selectedBook?.isProtected == true) {
             confirmProtectedAdd = true
         } else {
-            addSongOpen = true
+            bookEditMode = true
         }
     }
     LaunchedEffect(books) {
@@ -488,8 +495,17 @@ private fun LibraryScreen(
                             }
                         }
                         if (!viewOriginalBook) {
-                            FloatingActionButton(onClick = { requestAddSong() }) {
-                                Icon(Icons.Filled.Add, contentDescription = "Add song")
+                            FloatingActionButton(onClick = {
+                                if (bookEditMode) {
+                                    bookEditMode = false
+                                } else {
+                                    requestEditBook()
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = if (bookEditMode) Icons.Filled.Check else Icons.Filled.Edit,
+                                    contentDescription = if (bookEditMode) "Validate changes" else "Edit book",
+                                )
                             }
                         }
                     }
@@ -548,12 +564,51 @@ private fun LibraryScreen(
                         },
                     )
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 300.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(songs) { song ->
-                        SongRow(repository, song, selectedInstrument, openSongDetail, openPart)
+                if (tab == 0 && bookEditMode && selectedBook != null && !viewOriginalBook) {
+                    Column(Modifier.fillMaxSize()) {
+                        Button(
+                            onClick = { addSongOpen = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Add songs")
+                        }
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+                                EditableSongRow(
+                                    song = song,
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < songs.lastIndex,
+                                    onRemove = {
+                                        scope.launch {
+                                            repository.removeSongFromBook(selectedBook.id, song.id)
+                                        }
+                                    },
+                                    onMoveUp = {
+                                        scope.launch {
+                                            repository.moveBookSong(selectedBook.id, song.id, -1)
+                                        }
+                                    },
+                                    onMoveDown = {
+                                        scope.launch {
+                                            repository.moveBookSong(selectedBook.id, song.id, 1)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 300.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(songs) { song ->
+                            SongRow(repository, song, selectedInstrument, openSongDetail, openPart)
+                        }
                     }
                 }
             }
@@ -577,11 +632,12 @@ private fun LibraryScreen(
             songs = allSongs,
             excludedSongIds = songs.map { it.id }.toSet(),
             onDismiss = { addSongOpen = false },
-            onAdd = { songId ->
+            onAdd = { songIds ->
                 scope.launch {
-                    repository.addSongToBook(selectedBook.id, songId)
+                    repository.addSongsToBook(selectedBook.id, songIds)
                     addSongOpen = false
                     viewOriginalBook = false
+                    bookEditMode = true
                 }
             },
         )
@@ -595,7 +651,7 @@ private fun LibraryScreen(
             onConfirm = {
                 confirmProtectedAdd = false
                 viewOriginalBook = false
-                addSongOpen = true
+                bookEditMode = true
             },
         )
     }
@@ -692,9 +748,10 @@ private fun AddSongToBookDialog(
     songs: List<SongListItem>,
     excludedSongIds: Set<String>,
     onDismiss: () -> Unit,
-    onAdd: (String) -> Unit,
+    onAdd: (List<String>) -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedSongIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val visibleSongs = remember(songs, excludedSongIds, query) {
         val availableSongs = songs.filterNot { it.id in excludedSongIds }
         if (query.isBlank()) {
@@ -705,7 +762,7 @@ private fun AddSongToBookDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add song") },
+        title = { Text("Add songs") },
         text = {
             Column {
                 OutlinedTextField(
@@ -724,16 +781,43 @@ private fun AddSongToBookDialog(
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(visibleSongs) { song ->
-                        ListRow(
-                            title = song.title,
-                            subtitle = "",
-                            onClick = { onAdd(song.id) },
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedSongIds = if (song.id in selectedSongIds) {
+                                        selectedSongIds - song.id
+                                    } else {
+                                        selectedSongIds + song.id
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = song.id in selectedSongIds,
+                                onCheckedChange = { checked ->
+                                    selectedSongIds = if (checked) selectedSongIds + song.id else selectedSongIds - song.id
+                                },
+                            )
+                            Text(
+                                text = song.title,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
                     }
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            TextButton(
+                enabled = selectedSongIds.isNotEmpty(),
+                onClick = { onAdd(songs.map { it.id }.filter { it in selectedSongIds }) },
+            ) {
+                Text("Add")
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         },
@@ -789,6 +873,46 @@ private fun SongRow(
             if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
         },
     )
+}
+
+@Composable
+private fun EditableSongRow(
+    song: SongListItem,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onRemove: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, top = 8.dp, end = 6.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = listOfNotNull(song.bookNo?.toString(), song.title).joinToString("  "),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            IconButton(enabled = canMoveUp, onClick = onMoveUp) {
+                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+            }
+            IconButton(enabled = canMoveDown, onClick = onMoveDown) {
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down")
+            }
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Filled.Delete, contentDescription = "Remove song")
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
