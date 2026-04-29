@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -120,6 +121,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.eb19.parteb.data.BookEntity
 import com.eb19.parteb.data.ImportSummary
+import com.eb19.parteb.data.InstrumentEntity
 import com.eb19.parteb.data.LibraryRepository
 import com.eb19.parteb.data.PartWithInstrument
 import com.eb19.parteb.data.SongListItem
@@ -1019,7 +1021,7 @@ private fun PartRow(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun MissingPartsScreen(
     repository: LibraryRepository,
@@ -1029,7 +1031,7 @@ private fun MissingPartsScreen(
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     var filterInstrumentId by remember(selectedInstrumentId) { mutableStateOf(selectedInstrumentId) }
-    var filterMenuOpen by remember { mutableStateOf(false) }
+    var filterDialogOpen by remember { mutableStateOf(false) }
     val selectedFilterInstrument = instruments.firstOrNull { it.id == filterInstrumentId }
     val parts by repository.missingParts(filterInstrumentId).collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
@@ -1060,37 +1062,23 @@ private fun MissingPartsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
-            Box(
-                Modifier
+            Row(
+                modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(
-                    onClick = { filterMenuOpen = true },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(selectedFilterInstrument?.name ?: "All instruments")
-                }
-                DropdownMenu(
-                    expanded = filterMenuOpen,
-                    onDismissRequest = { filterMenuOpen = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("All instruments") },
-                        onClick = {
-                            filterMenuOpen = false
-                            filterInstrumentId = null
-                        },
+                Column(Modifier.weight(1f)) {
+                    Text("Instrument", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        selectedFilterInstrument?.name ?: "All instruments",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
-                    instruments.forEach { instrument ->
-                        DropdownMenuItem(
-                            text = { Text(instrument.name) },
-                            onClick = {
-                                filterMenuOpen = false
-                                filterInstrumentId = instrument.id
-                            },
-                        )
-                    }
+                }
+                OutlinedButton(onClick = { filterDialogOpen = true }) {
+                    Icon(Icons.Filled.FilterList, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Filter")
                 }
             }
             if (parts.isEmpty()) {
@@ -1127,6 +1115,60 @@ private fun MissingPartsScreen(
             }
         }
     }
+    if (filterDialogOpen) {
+        InstrumentFilterDialog(
+            instruments = instruments,
+            selectedInstrumentId = filterInstrumentId,
+            onDismiss = { filterDialogOpen = false },
+            onSelect = {
+                filterInstrumentId = it
+                filterDialogOpen = false
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InstrumentFilterDialog(
+    instruments: List<InstrumentEntity>,
+    selectedInstrumentId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (String?) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth(0.92f),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        title = { Text("Filter by instrument") },
+        text = {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = selectedInstrumentId == null,
+                    onClick = { onSelect(null) },
+                    label = { Text("All instruments") },
+                )
+                instruments.forEach { instrument ->
+                    FilterChip(
+                        selected = instrument.id == selectedInstrumentId,
+                        onClick = { onSelect(instrument.id) },
+                        label = { Text(instrument.name) },
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
