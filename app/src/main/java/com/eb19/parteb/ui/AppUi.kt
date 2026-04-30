@@ -172,13 +172,20 @@ fun PartEbApp(repository: LibraryRepository) {
         repository.setLocalSong(songId)
         nav.navigate(Routes.song(songId))
     }
+    fun openPart(partId: String) {
+        nav.navigate(Routes.viewer(partId)) {
+            if (nav.currentBackStackEntry?.destination?.route == Routes.Viewer) {
+                popUpTo(Routes.Viewer) { inclusive = true }
+            }
+        }
+    }
     fun syncToSessionSong() {
         val songId = repository.returnToSessionSong() ?: return
         val instrumentId = selectedInstrumentId
         appScope.launch {
             val partId = repository.defaultPartForSong(songId, instrumentId)
             if (partId != null) {
-                nav.navigate(Routes.viewer(partId))
+                openPart(partId)
             } else {
                 nav.navigate(Routes.song(songId))
             }
@@ -226,7 +233,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         bookScrollOffset = libraryBookScrollOffset,
                         onBookScrollOffsetChange = { libraryBookScrollOffset = it },
                         openSongDetail = ::openSong,
-                        openPart = { nav.navigate(Routes.viewer(it)) },
+                        openPart = ::openPart,
                         openMissing = { nav.navigate(Routes.Missing) },
                         openSession = { nav.navigate(if (session == null) Routes.CreateSession else Routes.Session) },
                         openSettings = { nav.navigate(Routes.Settings) },
@@ -259,7 +266,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         songId = entry.arguments?.getString("songId").orEmpty(),
                         goBack = { nav.popBackStack() },
                         syncToSessionSong = ::syncToSessionSong,
-                        openPart = { nav.navigate(Routes.viewer(it)) },
+                        openPart = ::openPart,
                     )
                 }
                 composable(
@@ -272,7 +279,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         snackbar = snackbar,
                         goBack = { nav.popBackStack() },
                         syncToSessionSong = ::syncToSessionSong,
-                        openPart = { nav.navigate(Routes.viewer(it)) },
+                        openPart = ::openPart,
                     )
                 }
                 composable(Routes.Missing) {
