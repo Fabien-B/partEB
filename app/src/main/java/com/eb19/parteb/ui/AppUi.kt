@@ -235,6 +235,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         openSongDetail = ::openSong,
                         openPart = ::openPart,
                         openMissing = { nav.navigate(Routes.Missing) },
+                        syncToSessionSong = ::syncToSessionSong,
                         openSession = { nav.navigate(if (session == null) Routes.CreateSession else Routes.Session) },
                         openSettings = { nav.navigate(Routes.Settings) },
                     )
@@ -254,7 +255,6 @@ fun PartEbApp(repository: LibraryRepository) {
                     SessionScreen(
                         repository = repository,
                         goBack = { nav.popBackStack() },
-                        openSong = { syncToSessionSong() },
                     )
                 }
                 composable(
@@ -425,6 +425,7 @@ private fun LibraryScreen(
     openSongDetail: (String) -> Unit,
     openPart: (String) -> Unit,
     openMissing: () -> Unit,
+    syncToSessionSong: () -> Unit,
     openSession: () -> Unit,
     openSettings: () -> Unit,
 ) {
@@ -682,9 +683,9 @@ private fun LibraryScreen(
                         },
                     )
                 }
-                if (session?.currentSongId != null && localSongId != session?.currentSongId) {
-                    OutlinedButton(
-                        onClick = { repository.returnToSessionSong()?.let(openSongDetail) },
+                if (session?.currentSongId != null) {
+                    Button(
+                        onClick = syncToSessionSong,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -1107,19 +1108,16 @@ private fun CreateSessionScreen(
 private fun SessionScreen(
     repository: LibraryRepository,
     goBack: () -> Unit,
-    openSong: (String) -> Unit,
 ) {
     val session by repository.session.collectAsStateWithLifecycle()
-    val localSongId by repository.localSongId.collectAsStateWithLifecycle()
     val songs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     var password by rememberSaveable { mutableStateOf("") }
     var passwordError by rememberSaveable { mutableStateOf(false) }
+    var nameDialogOpen by remember { mutableStateOf(false) }
+    var passwordDialogOpen by remember { mutableStateOf(false) }
     val currentSongTitle = songTitle(songs, session?.currentSongId)
-    val localSongTitle = songTitle(songs, localSongId)
     val activeSession = session
-    val activeLocalSongId = localSongId
-    val outOfSync = activeSession?.currentSongId != null && activeLocalSongId != activeSession.currentSongId
 
     Scaffold(
         topBar = {
@@ -1154,29 +1152,26 @@ private fun SessionScreen(
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(activeSession.name, style = MaterialTheme.typography.headlineSmall)
-                        Text("Role: ${if (activeSession.role == SessionRole.Master) "Master" else "Musician"}")
-                        Text("Session song: ${currentSongTitle ?: "-"}")
-                        Text("Local song: ${localSongTitle ?: "-"}")
-                        if (outOfSync) {
-                            Button(
-                                onClick = { repository.returnToSessionSong()?.let(openSong) },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Return to session song")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                activeSession.name,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                            if (activeSession.role == SessionRole.Master) {
+                                IconButton(onClick = { nameDialogOpen = true }) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit session name")
+                                }
                             }
                         }
+                        Text("Role: ${if (activeSession.role == SessionRole.Master) "Master" else "Musician"}")
+                        Text("Session song: ${currentSongTitle ?: "-"}")
                         if (activeSession.role == SessionRole.Master) {
-                            if (activeLocalSongId != null && activeLocalSongId != activeSession.currentSongId) {
-                                Button(
-                                    onClick = {
-                                        repository.setSessionSong(activeLocalSongId)
-                                        openSong(activeLocalSongId)
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text("Use local song as session song")
-                                }
+                            OutlinedButton(
+                                onClick = { passwordDialogOpen = true },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Change master password")
                             }
                             OutlinedButton(
                                 onClick = {
@@ -1246,6 +1241,89 @@ private fun SessionScreen(
             }
         }
     }
+    if (nameDialogOpen && activeSession != null) {
+        EditSessionNameDialog(
+            initialName = activeSession.name,
+            onDismiss = { nameDialogOpen = false },
+            onSave = {
+                repository.setSessionName(it)
+                nameDialogOpen = false
+            },
+        )
+    }
+    if (passwordDialogOpen) {
+        ChangeSessionPasswordDialog(
+            onDismiss = { passwordDialogOpen = false },
+            onSave = {
+                repository.setSessionPassword(it)
+                passwordDialogOpen = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun EditSessionNameDialog(
+    initialName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Session name") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Session name") },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onSave(name) },
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ChangeSessionPasswordDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var password by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Master password") },
+        text = {
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text("New password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = password.isNotBlank(),
+                onClick = { onSave(password) },
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

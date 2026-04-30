@@ -98,6 +98,18 @@ class LibraryRepository(
             .withParticipants { copy(localSongId = songId) }
     }
 
+    fun setSessionPassword(password: String) {
+        val session = _session.value ?: return
+        if (session.role != SessionRole.Master) return
+        _session.value = session.copy(password = password)
+    }
+
+    fun setSessionName(name: String) {
+        val session = _session.value ?: return
+        if (session.role != SessionRole.Master) return
+        _session.value = session.copy(name = name.trim().ifBlank { session.name })
+    }
+
     fun returnToSessionSong(): String? {
         val songId = _session.value?.currentSongId ?: return null
         setLocalSong(songId)
