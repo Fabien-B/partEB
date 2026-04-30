@@ -4,20 +4,34 @@ import android.content.Context
 import android.net.Uri
 import com.eb19.parteb.domain.slugId
 import com.eb19.parteb.importer.LibraryImporter
+import com.eb19.parteb.session.DiscoveredLanSession
+import com.eb19.parteb.session.LanSessionManager
+import com.eb19.parteb.session.hashSessionPassword
+import com.eb19.parteb.session.newPasswordSalt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 class LibraryRepository(
     private val context: Context,
     private val dao: LibraryDao,
     private val profileStore: ProfileStore,
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _importProgress = MutableStateFlow<ImportProgress?>(null)
     private val _session = MutableStateFlow<SessionState?>(null)
     private val _localSongId = MutableStateFlow<String?>(null)
+    private val _discoveredSessions = MutableStateFlow<List<DiscoveredLanSession>>(emptyList())
+    private val _remoteOpenSong = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private var lan: LanSessionManager? = null
 
     val songCount: Flow<Int> = dao.observeSongCount()
     val metadata: Flow<LibraryMetadataEntity?> = dao.observeMetadata()
@@ -28,6 +42,28 @@ class LibraryRepository(
     val importProgress: StateFlow<ImportProgress?> = _importProgress
     val session: StateFlow<SessionState?> = _session
     val localSongId: StateFlow<String?> = _localSongId
+    val discoveredSessions: StateFlow<List<DiscoveredLanSession>> = _discoveredSessions
+    val remoteOpenSong: SharedFlow<String> = _remoteOpenSong
+
+    init {
+        scope.launch {
+            val deviceId = profileStore.getOrCreateDeviceId()
+            val manager = LanSessionManager(
+                context = context,
+                deviceId = deviceId,
+                onState = { state -> _session.value = state?.toAppState(deviceId) },
+                onOpenSong = { songId ->
+                    _localSongId.value = songId
+                    _remoteOpenSong.tryEmit(songId)
+                },
+            )
+            lan = manager
+            manager.startDiscovery()
+            launch {
+                manager.discoveredSessions.collect { _discoveredSessions.value = it }
+            }
+        }
+    }
 
     fun songsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeSongsForBook(bookId)
     fun originalSongsForBook(bookId: String): Flow<List<SongListItem>> = dao.observeOriginalSongsForBook(bookId)
@@ -57,13 +93,33 @@ class LibraryRepository(
             if (next == this) this else next
         }
         if (updated != session) _session.value = updated
+        lan?.updateParticipant(displayName, instrumentId, _localSongId.value)
     }
 
     fun createSession(name: String, password: String, displayName: String, instrumentId: String?) {
+        lan?.createSession(
+            name = name,
+            password = password,
+            displayName = displayName,
+            instrumentId = instrumentId,
+            localSongId = _localSongId.value,
+        ) ?: createLocalSession(name, password, displayName, instrumentId)
+    }
+
+    fun joinSession(session: DiscoveredLanSession, displayName: String, instrumentId: String?) {
+        lan?.joinSession(session, displayName, instrumentId, _localSongId.value)
+    }
+
+    private fun createLocalSession(name: String, password: String, displayName: String, instrumentId: String?) {
         val userId = "local"
+        val salt = newPasswordSalt()
         _session.value = SessionState(
+            sessionId = UUID.randomUUID().toString(),
+            epoch = 1,
             name = name.trim().ifBlank { "Session" },
             password = password,
+            passwordHash = hashSessionPassword(password, salt),
+            passwordSalt = salt,
             currentSongId = _localSongId.value,
             playedSongIds = _localSongId.value?.let { setOf(it) } ?: emptySet(),
             role = SessionRole.Master,
@@ -81,12 +137,19 @@ class LibraryRepository(
     }
 
     fun leaveSession() {
+        lan?.leaveSession()
         _session.value = null
     }
 
     fun becomeMaster(password: String): Boolean {
         val session = _session.value ?: return false
-        if (password != session.password) return false
+        val passwordMatches = if (session.passwordHash.isNotBlank() && session.passwordSalt.isNotBlank()) {
+            hashSessionPassword(password, session.passwordSalt) == session.passwordHash
+        } else {
+            password == session.password
+        }
+        if (!passwordMatches) return false
+        lan?.becomeMaster(password)
         _session.value = session.copy(role = SessionRole.Master).withLocalParticipant { copy(isMaster = true) }
         return true
     }
@@ -94,6 +157,7 @@ class LibraryRepository(
     fun setSessionSong(songId: String) {
         val session = _session.value ?: return
         if (session.role != SessionRole.Master) return
+        lan?.setSessionSong(songId)
         _localSongId.value = songId
         _session.value = session.copy(
             currentSongId = songId,
@@ -105,13 +169,20 @@ class LibraryRepository(
     fun setSessionPassword(password: String) {
         val session = _session.value ?: return
         if (session.role != SessionRole.Master) return
-        _session.value = session.copy(password = password)
+        lan?.changePassword(password)
+        val salt = newPasswordSalt()
+        _session.value = session.copy(password = password, passwordSalt = salt, passwordHash = hashSessionPassword(password, salt))
     }
 
     fun setSessionName(name: String) {
         val session = _session.value ?: return
         if (session.role != SessionRole.Master) return
+        lan?.renameSession(name)
         _session.value = session.copy(name = name.trim().ifBlank { session.name })
+    }
+
+    fun endSession() {
+        lan?.endSession() ?: leaveSession()
     }
 
     fun returnToSessionSong(): String? {
@@ -192,8 +263,12 @@ class LibraryRepository(
 enum class SessionRole { Musician, Master }
 
 data class SessionState(
+    val sessionId: String = "",
+    val epoch: Int = 0,
     val name: String,
     val password: String,
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
     val currentSongId: String?,
     val playedSongIds: Set<String> = emptySet(),
     val role: SessionRole,

@@ -182,8 +182,7 @@ fun PartEbApp(repository: LibraryRepository) {
             }
         }
     }
-    fun syncToSessionSong() {
-        val songId = repository.returnToSessionSong() ?: return
+    fun openDefaultPartOrSong(songId: String) {
         val instrumentId = selectedInstrumentId
         appScope.launch {
             val partId = repository.defaultPartForSong(songId, instrumentId)
@@ -192,6 +191,15 @@ fun PartEbApp(repository: LibraryRepository) {
             } else {
                 nav.navigate(Routes.song(songId))
             }
+        }
+    }
+    fun syncToSessionSong() {
+        val songId = repository.returnToSessionSong() ?: return
+        openDefaultPartOrSong(songId)
+    }
+    LaunchedEffect(repository) {
+        repository.remoteOpenSong.collect { songId ->
+            openDefaultPartOrSong(songId)
         }
     }
     Scaffold(
@@ -1050,6 +1058,7 @@ private fun CreateSessionScreen(
 ) {
     val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
+    val discoveredSessions by repository.discoveredSessions.collectAsStateWithLifecycle()
     var sessionName by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     Scaffold(
@@ -1098,6 +1107,22 @@ private fun CreateSessionScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Create")
+            }
+            HorizontalDivider()
+            Text("Visible LAN sessions", style = MaterialTheme.typography.titleMedium)
+            if (discoveredSessions.isEmpty()) {
+                Text("No sessions found", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                discoveredSessions.forEach { session ->
+                    ListRow(
+                        title = session.sessionName,
+                        subtitle = "${session.host}:${session.port}",
+                        onClick = {
+                            repository.joinSession(session, displayName, selectedInstrumentId)
+                            onCreated()
+                        },
+                    )
+                }
             }
         }
     }
@@ -1175,7 +1200,7 @@ private fun SessionScreen(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    repository.leaveSession()
+                                    repository.endSession()
                                     goBack()
                                 },
                                 modifier = Modifier.fillMaxWidth(),
