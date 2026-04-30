@@ -104,6 +104,14 @@ class LibraryRepository(
         return songId
     }
 
+    suspend fun defaultPartForSong(songId: String, instrumentId: String?): String? =
+        withContext(Dispatchers.IO) {
+            dao.getPartsForSong(songId)
+                .filter { instrumentId == null || it.instrumentId == instrumentId }
+                .firstOrNull { it.isAvailable }
+                ?.id
+        }
+
     suspend fun importLibrary(uri: Uri): ImportSummary {
         return runImport {
             val summary = LibraryImporter(context, dao) { _importProgress.value = it }.importLibrary(uri)

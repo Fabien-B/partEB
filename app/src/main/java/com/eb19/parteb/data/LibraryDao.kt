@@ -77,6 +77,18 @@ interface LibraryDao {
             SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
         ) AS hasOverride
         FROM parts
+        WHERE songId = :songId
+        ORDER BY instrumentName COLLATE NOCASE, voice COLLATE NOCASE
+        """
+    )
+    suspend fun getPartsForSong(songId: String): List<PartWithInstrument>
+
+    @Query(
+        """
+        SELECT parts.*, EXISTS(
+            SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
+        ) AS hasOverride
+        FROM parts
         WHERE isAvailable = 0
           AND (:instrumentId IS NULL OR instrumentId = :instrumentId)
         ORDER BY instrumentName COLLATE NOCASE, songId COLLATE NOCASE, voice COLLATE NOCASE

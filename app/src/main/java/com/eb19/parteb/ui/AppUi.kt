@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -69,6 +71,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +85,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -151,6 +155,7 @@ private object Routes {
 @Composable
 fun PartEbApp(repository: LibraryRepository) {
     val nav = rememberNavController()
+    val appScope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val importProgress by repository.importProgress.collectAsStateWithLifecycle(initialValue = null)
     val session by repository.session.collectAsStateWithLifecycle()
@@ -166,6 +171,18 @@ fun PartEbApp(repository: LibraryRepository) {
     fun openSong(songId: String) {
         repository.setLocalSong(songId)
         nav.navigate(Routes.song(songId))
+    }
+    fun syncToSessionSong() {
+        val songId = repository.returnToSessionSong() ?: return
+        val instrumentId = selectedInstrumentId
+        appScope.launch {
+            val partId = repository.defaultPartForSong(songId, instrumentId)
+            if (partId != null) {
+                nav.navigate(Routes.viewer(partId))
+            } else {
+                nav.navigate(Routes.song(songId))
+            }
+        }
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -230,7 +247,7 @@ fun PartEbApp(repository: LibraryRepository) {
                     SessionScreen(
                         repository = repository,
                         goBack = { nav.popBackStack() },
-                        openSong = ::openSong,
+                        openSong = { syncToSessionSong() },
                     )
                 }
                 composable(
@@ -241,6 +258,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         repository = repository,
                         songId = entry.arguments?.getString("songId").orEmpty(),
                         goBack = { nav.popBackStack() },
+                        syncToSessionSong = ::syncToSessionSong,
                         openPart = { nav.navigate(Routes.viewer(it)) },
                     )
                 }
@@ -253,6 +271,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         partId = Uri.decode(entry.arguments?.getString("partId").orEmpty()),
                         snackbar = snackbar,
                         goBack = { nav.popBackStack() },
+                        syncToSessionSong = ::syncToSessionSong,
                         openPart = { nav.navigate(Routes.viewer(it)) },
                     )
                 }
@@ -976,6 +995,42 @@ private fun ConfirmDialog(
     )
 }
 
+@Composable
+private fun SessionSongFab(
+    currentSongId: String?,
+    viewedSongId: String?,
+    onReturnToSessionSong: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (currentSongId == null || viewedSongId == null) return
+    val isCurrentSong = currentSongId == viewedSongId
+    if (isCurrentSong) {
+        Surface(
+            modifier = modifier.size(56.dp),
+            shape = FloatingActionButtonDefaults.shape,
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            shadowElevation = 6.dp,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Check, contentDescription = "Viewing session song")
+            }
+        }
+        return
+    }
+    FloatingActionButton(
+        onClick = onReturnToSessionSong,
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Sync,
+            contentDescription = "Sync with session song",
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateSessionScreen(
@@ -1278,9 +1333,11 @@ private fun SongScreen(
     repository: LibraryRepository,
     songId: String,
     goBack: () -> Unit,
+    syncToSessionSong: () -> Unit,
     openPart: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val session by repository.session.collectAsStateWithLifecycle()
     val song by repository.song(songId).collectAsStateWithLifecycle(initialValue = null)
     val parts by repository.partsForSong(songId).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
@@ -1302,6 +1359,13 @@ private fun SongScreen(
                         Text("Report")
                     }
                 },
+            )
+        },
+        floatingActionButton = {
+            SessionSongFab(
+                currentSongId = session?.currentSongId,
+                viewedSongId = songId,
+                onReturnToSessionSong = syncToSessionSong,
             )
         },
     ) { padding ->
@@ -1587,6 +1651,7 @@ private fun PdfViewerScreen(
     partId: String,
     snackbar: SnackbarHostState,
     goBack: () -> Unit,
+    syncToSessionSong: () -> Unit,
     openPart: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -1736,20 +1801,6 @@ private fun PdfViewerScreen(
                                     )
                                 },
                             )
-                            if (session?.role == SessionRole.Master && songId != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Set Session Song") },
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.Check, contentDescription = null)
-                                    },
-                                    enabled = songId != session?.currentSongId,
-                                    onClick = {
-                                        val nextSongId = songId ?: return@DropdownMenuItem
-                                        overflowOpen = false
-                                        repository.setSessionSong(nextSongId)
-                                    },
-                                )
-                            }
                             if (overridePath != null && officialPath != null && !preferOriginal) {
                                 DropdownMenuItem(
                                     text = { Text("View Original") },
@@ -1795,6 +1846,29 @@ private fun PdfViewerScreen(
                     }
                 },
             )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (
+                    session?.role == SessionRole.Master &&
+                    songId != null &&
+                    songId != session?.currentSongId
+                ) {
+                    FloatingActionButton(onClick = { songId?.let(repository::setSessionSong) }) {
+                        Icon(Icons.Filled.UploadFile, contentDescription = "Set session song")
+                    }
+                }
+                SessionSongFab(
+                    currentSongId = session?.currentSongId,
+                    viewedSongId = songId,
+                    onReturnToSessionSong = syncToSessionSong,
+                )
+            }
         }
     }
     if (partSelectorOpen) {
