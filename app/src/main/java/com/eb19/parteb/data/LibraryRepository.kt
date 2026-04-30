@@ -65,6 +65,7 @@ class LibraryRepository(
             name = name.trim().ifBlank { "Session" },
             password = password,
             currentSongId = _localSongId.value,
+            playedSongIds = _localSongId.value?.let { setOf(it) } ?: emptySet(),
             role = SessionRole.Master,
             localUserId = userId,
             participants = listOf(
@@ -94,7 +95,10 @@ class LibraryRepository(
         val session = _session.value ?: return
         if (session.role != SessionRole.Master) return
         _localSongId.value = songId
-        _session.value = session.copy(currentSongId = songId)
+        _session.value = session.copy(
+            currentSongId = songId,
+            playedSongIds = session.playedSongIds + songId,
+        )
             .withParticipants { copy(localSongId = songId) }
     }
 
@@ -191,6 +195,7 @@ data class SessionState(
     val name: String,
     val password: String,
     val currentSongId: String?,
+    val playedSongIds: Set<String> = emptySet(),
     val role: SessionRole,
     val localUserId: String,
     val participants: List<SessionParticipant>,

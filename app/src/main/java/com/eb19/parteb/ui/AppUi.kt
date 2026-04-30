@@ -749,22 +749,21 @@ private fun LibraryScreen(
                         }
                     }
                 } else {
-                    val canSetSessionSong = session?.role == SessionRole.Master
                     val currentSessionSongId = session?.currentSongId
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 300.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(songs) { song ->
+                            val isPlayed = song.id in (session?.playedSongIds ?: emptySet())
                             SongRow(
                                 repository = repository,
                                 song = song,
                                 selectedInstrumentId = selectedInstrument,
                                 openSongDetail = openSongDetail,
                                 openPart = openPart,
-                                canSetSessionSong = canSetSessionSong,
                                 isSessionSong = song.id == currentSessionSongId,
-                                onSetSessionSong = { repository.setSessionSong(song.id) },
+                                isPlayed = isPlayed,
                             )
                         }
                     }
@@ -1333,9 +1332,8 @@ private fun SongRow(
     selectedInstrumentId: String?,
     openSongDetail: (String) -> Unit,
     openPart: (String) -> Unit,
-    canSetSessionSong: Boolean = false,
     isSessionSong: Boolean = false,
-    onSetSessionSong: () -> Unit = {},
+    isPlayed: Boolean = false,
 ) {
     val parts by repository.partsForSong(song.id).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedParts = parts.filter { it.instrumentId == selectedInstrumentId }
@@ -1357,16 +1355,8 @@ private fun SongRow(
             if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
         },
         trailing = {
-            if (canSetSessionSong) {
-                IconButton(
-                    enabled = !isSessionSong,
-                    onClick = onSetSessionSong,
-                ) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = if (isSessionSong) "Current session song" else "Set session song",
-                    )
-                }
+            if (isPlayed) {
+                Icon(Icons.Filled.Check, contentDescription = "Played")
             }
         },
     )
