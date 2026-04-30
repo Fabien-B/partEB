@@ -59,6 +59,8 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -115,6 +117,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -1075,13 +1078,11 @@ private fun CreateSessionScreen(
                 label = { Text("Session name") },
                 singleLine = true,
             )
-            OutlinedTextField(
+            PasswordField(
                 value = password,
                 onValueChange = { password = it },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Master password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
             )
             Button(
                 enabled = sessionName.isNotBlank() && password.isNotBlank(),
@@ -1182,7 +1183,7 @@ private fun SessionScreen(
                                 Text("End session")
                             }
                         } else {
-                            OutlinedTextField(
+                            PasswordField(
                                 value = password,
                                 onValueChange = {
                                     password = it
@@ -1190,9 +1191,7 @@ private fun SessionScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = { Text("Master password") },
-                                singleLine = true,
                                 isError = passwordError,
-                                visualTransformation = PasswordVisualTransformation(),
                             )
                             Button(
                                 enabled = password.isNotBlank(),
@@ -1303,12 +1302,10 @@ private fun ChangeSessionPasswordDialog(
         onDismissRequest = onDismiss,
         title = { Text("Master password") },
         text = {
-            OutlinedTextField(
+            PasswordField(
                 value = password,
                 onValueChange = { password = it },
                 label = { Text("New password") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
             )
         },
         confirmButton = {
@@ -1321,6 +1318,34 @@ private fun ChangeSessionPasswordDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun PasswordField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    isError: Boolean = false,
+) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier,
+        label = label,
+        singleLine = true,
+        isError = isError,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = if (visible) "Hide password" else "Show password",
+                )
+            }
         },
     )
 }
