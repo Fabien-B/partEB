@@ -586,8 +586,17 @@ private fun LibraryScreen(
     ) {
         Scaffold(
             floatingActionButton = {
-                if (tab == 0 && selectedBook != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                    if (session?.currentSongId != null) {
+                        SessionSongFab(
+                            currentSongId = session?.currentSongId,
+                            viewedSongId = localSongId,
+                            canReturnWhenCurrent = true,
+                            showCheckWhenCurrent = false,
+                            onReturnToSessionSong = syncToSessionSong,
+                        )
+                    }
+                    if (tab == 0 && selectedBook != null) {
                         Box {
                             DropdownMenu(
                                 expanded = bookFabMenuOpen,
@@ -647,13 +656,13 @@ private fun LibraryScreen(
                                 Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
                             }
                         }
-                        if (!viewOriginalBook && bookEditMode) {
-                            FloatingActionButton(onClick = { bookEditMode = false }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = "Validate changes",
-                                )
-                            }
+                    }
+                    if (tab == 0 && selectedBook != null && !viewOriginalBook && bookEditMode) {
+                        FloatingActionButton(onClick = { bookEditMode = false }) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "Validate changes",
+                            )
                         }
                     }
                 }
@@ -697,16 +706,6 @@ private fun LibraryScreen(
                             onSelectedBookIdChange(it.id)
                         },
                     )
-                }
-                if (session?.currentSongId != null) {
-                    Button(
-                        onClick = syncToSessionSong,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                    ) {
-                        Text("Return to session song")
-                    }
                 }
                 if (tab == 1) {
                     OutlinedTextField(
@@ -1023,10 +1022,12 @@ private fun SessionSongFab(
     viewedSongId: String?,
     onReturnToSessionSong: () -> Unit,
     modifier: Modifier = Modifier,
+    canReturnWhenCurrent: Boolean = false,
+    showCheckWhenCurrent: Boolean = true,
 ) {
     if (currentSongId == null || viewedSongId == null) return
     val isCurrentSong = currentSongId == viewedSongId
-    if (isCurrentSong) {
+    if (isCurrentSong && !canReturnWhenCurrent) {
         Surface(
             modifier = modifier.size(56.dp),
             shape = FloatingActionButtonDefaults.shape,
@@ -1043,12 +1044,12 @@ private fun SessionSongFab(
     FloatingActionButton(
         onClick = onReturnToSessionSong,
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        containerColor = if (isCurrentSong) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+        contentColor = if (isCurrentSong) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
     ) {
         Icon(
-            imageVector = Icons.Filled.Sync,
-            contentDescription = "Sync with session song",
+            imageVector = if (isCurrentSong && showCheckWhenCurrent) Icons.Filled.Check else Icons.Filled.Sync,
+            contentDescription = if (isCurrentSong) "Open session song part" else "Sync with session song",
         )
     }
 }
