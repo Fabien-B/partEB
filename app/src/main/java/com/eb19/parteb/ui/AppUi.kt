@@ -1048,6 +1048,18 @@ private fun SessionSongFab(
         }
         return
     }
+    if (canReturnWhenCurrent && !showCheckWhenCurrent) {
+        FloatingActionButton(
+            onClick = onReturnToSessionSong,
+            modifier = modifier,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Sync,
+                contentDescription = "Sync with session song",
+            )
+        }
+        return
+    }
     FloatingActionButton(
         onClick = onReturnToSessionSong,
         modifier = modifier,
