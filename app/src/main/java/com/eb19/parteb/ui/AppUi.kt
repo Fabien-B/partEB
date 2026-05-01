@@ -535,7 +535,7 @@ private fun LibraryScreen(
                     )
                 }
                 NavigationDrawerItem(
-                    label = { Text(if (session == null) "Create session" else "Session") },
+                    label = { Text(if (session == null) "Join session" else "Session") },
                     selected = false,
                     onClick = {
                         scope.launch { drawerState.close() }
@@ -1088,7 +1088,7 @@ private fun CreateSessionScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Create session") },
+                title = { Text("Join session") },
                 navigationIcon = {
                     IconButton(onClick = goBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -1104,6 +1104,23 @@ private fun CreateSessionScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Text("Visible LAN sessions", style = MaterialTheme.typography.titleMedium)
+            if (discoveredSessions.isEmpty()) {
+                Text("No sessions found", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                discoveredSessions.forEach { session ->
+                    ListRow(
+                        title = session.sessionName,
+                        subtitle = "${session.host}:${session.port}",
+                        onClick = {
+                            repository.joinSession(session, displayName, selectedInstrumentId)
+                            onCreated()
+                        },
+                    )
+                }
+            }
+            HorizontalDivider()
+            Text("Create session", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = sessionName,
                 onValueChange = { sessionName = it },
@@ -1131,22 +1148,6 @@ private fun CreateSessionScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Create")
-            }
-            HorizontalDivider()
-            Text("Visible LAN sessions", style = MaterialTheme.typography.titleMedium)
-            if (discoveredSessions.isEmpty()) {
-                Text("No sessions found", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                discoveredSessions.forEach { session ->
-                    ListRow(
-                        title = session.sessionName,
-                        subtitle = "${session.host}:${session.port}",
-                        onClick = {
-                            repository.joinSession(session, displayName, selectedInstrumentId)
-                            onCreated()
-                        },
-                    )
-                }
             }
         }
     }
