@@ -603,6 +603,16 @@ private fun LibraryScreen(
                                         createBookOpen = true
                                     },
                                 )
+                                if (!viewOriginalBook && !bookEditMode) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit book") },
+                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                        onClick = {
+                                            bookFabMenuOpen = false
+                                            requestEditBook()
+                                        },
+                                    )
+                                }
                                 if (selectedBook.isProtected) {
                                     DropdownMenuItem(
                                         text = { Text(if (viewOriginalBook) "View edited" else "View original") },
@@ -637,17 +647,11 @@ private fun LibraryScreen(
                                 Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
                             }
                         }
-                        if (!viewOriginalBook) {
-                            FloatingActionButton(onClick = {
-                                if (bookEditMode) {
-                                    bookEditMode = false
-                                } else {
-                                    requestEditBook()
-                                }
-                            }) {
+                        if (!viewOriginalBook && bookEditMode) {
+                            FloatingActionButton(onClick = { bookEditMode = false }) {
                                 Icon(
-                                    imageVector = if (bookEditMode) Icons.Filled.Check else Icons.Filled.Edit,
-                                    contentDescription = if (bookEditMode) "Validate changes" else "Edit book",
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Validate changes",
                                 )
                             }
                         }
