@@ -151,7 +151,7 @@ private object Routes {
     const val Song = "song/{songId}"
     const val Viewer = "viewer/{partId}"
 
-    fun song(songId: String) = "song/$songId"
+    fun song(songId: String) = "song/${Uri.encode(songId)}"
     fun viewer(partId: String) = "viewer/${Uri.encode(partId)}"
 }
 
@@ -168,6 +168,7 @@ fun PartEbApp(repository: LibraryRepository) {
     var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
     var libraryBookScrollOffset by rememberSaveable { mutableIntStateOf(0) }
+    var lastAutoOpenedSessionSongId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(session, displayName, selectedInstrumentId) {
         repository.syncLocalSessionParticipant(displayName, selectedInstrumentId)
     }
@@ -189,6 +190,7 @@ fun PartEbApp(repository: LibraryRepository) {
             if (partId != null) {
                 openPart(partId)
             } else {
+                repository.setLocalSong(songId)
                 nav.navigate(Routes.song(songId))
             }
         }
@@ -197,10 +199,18 @@ fun PartEbApp(repository: LibraryRepository) {
         val songId = repository.returnToSessionSong() ?: return
         openDefaultPartOrSong(songId)
     }
+    fun openChangedSessionSong(songId: String) {
+        if (lastAutoOpenedSessionSongId == songId) return
+        lastAutoOpenedSessionSongId = songId
+        openDefaultPartOrSong(songId)
+    }
     LaunchedEffect(repository) {
         repository.remoteOpenSong.collect { songId ->
-            openDefaultPartOrSong(songId)
+            openChangedSessionSong(songId)
         }
+    }
+    LaunchedEffect(session?.currentSongId) {
+        session?.currentSongId?.let { openChangedSessionSong(it) }
     }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -274,7 +284,7 @@ fun PartEbApp(repository: LibraryRepository) {
                 ) { entry ->
                     SongScreen(
                         repository = repository,
-                        songId = entry.arguments?.getString("songId").orEmpty(),
+                        songId = Uri.decode(entry.arguments?.getString("songId").orEmpty()),
                         goBack = { nav.popBackStack() },
                         syncToSessionSong = ::syncToSessionSong,
                         openPart = ::openPart,
