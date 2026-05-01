@@ -156,16 +156,26 @@ class LanSessionManager(
         }
     }
 
-    fun updateParticipant(displayName: String, instrumentId: String?, localSongId: String?) {
+    fun updateParticipant(
+        displayName: String,
+        instrumentId: String?,
+        localSongId: String?,
+        isMaster: Boolean,
+        sessionSongId: String?,
+    ) {
+        val role = if (isMaster) SessionRole.Master else SessionRole.Musician
         if (isCoordinator) {
             mutateState {
                 copy(
+                    currentSongId = sessionSongId ?: currentSongId,
+                    playedSongIds = sessionSongId?.let { playedSongIds + it } ?: playedSongIds,
                     participants = participants.map {
                         if (it.deviceId == deviceId) {
                             it.copy(
                                 displayName = displayName,
                                 instrumentId = instrumentId,
                                 localSongId = localSongId,
+                                role = role,
                                 lastSeenMs = now(),
                             )
                         } else {
@@ -180,37 +190,16 @@ class LanSessionManager(
                 JSONObject()
                     .put("displayName", displayName)
                     .putNullable("instrumentId", instrumentId)
-                    .putNullable("localSongId", localSongId),
+                    .putNullable("localSongId", localSongId)
+                    .putNullable("sessionSongId", sessionSongId)
+                    .put("role", role.name.lowercase()),
             )
-        }
-    }
-
-    fun becomeMaster(password: String) {
-        val current = state ?: return
-        if (isCoordinator) {
-            if (hashSessionPassword(password, current.passwordSalt) == current.passwordHash) {
-                mutateState {
-                    copy(participants = participants.map {
-                        if (it.deviceId == deviceId) it.copy(role = SessionRole.Master) else it
-                    })
-                }
-            }
-        } else {
-            sendToCoordinator("master.elevate", JSONObject().put("password", password), requestId = newRequestId())
         }
     }
 
     fun setSessionSong(songId: String) {
         if (isCoordinator) {
-            mutateState {
-                copy(
-                    currentSongId = songId,
-                    playedSongIds = playedSongIds + songId,
-                    participants = participants.map { it.copy(localSongId = songId, lastSeenMs = if (it.deviceId == deviceId) now() else it.lastSeenMs) },
-                )
-            }
-            broadcast("command.open_song", JSONObject().put("songId", songId).put("sourceDeviceId", deviceId))
-            onOpenSong(songId)
+            applySessionSong(songId, sourceDeviceId = deviceId, openLocally = true)
         } else {
             sendToCoordinator("session.set_song", JSONObject().put("songId", songId))
         }
@@ -308,11 +297,10 @@ class LanSessionManager(
             "join" -> handleJoin(connection, message)
             "state.full" -> receiveState(message.payload.getJSONObject("state"))
             "participant.update" -> handleParticipantUpdate(message)
-            "master.elevate" -> handleMasterElevate(message)
             "session.set_song" -> handleSetSong(message)
-            "session.rename" -> ifMaster(message.deviceId) { renameSession(message.payload.getString("sessionName")) }
-            "session.change_password" -> ifMaster(message.deviceId) { changePassword(message.payload.getString("newPassword")) }
-            "session.end" -> ifMaster(message.deviceId) { endSession() }
+            "session.rename" -> renameSession(message.payload.getString("sessionName"))
+            "session.change_password" -> changePassword(message.payload.getString("newPassword"))
+            "session.end" -> endSession()
             "command.open_song" -> {
                 val songId = message.payload.getString("songId")
                 onOpenSong(songId)
@@ -341,14 +329,24 @@ class LanSessionManager(
     }
 
     private fun handleParticipantUpdate(message: LanMessage) {
+        val role = if (message.payload.optString("role") == "master") {
+            SessionRole.Master
+        } else {
+            SessionRole.Musician
+        }
+        val localSongId = message.payload.optNullableString("localSongId")
+        val sessionSongId = message.payload.optNullableString("sessionSongId")
         mutateState {
             copy(
+                currentSongId = if (role == SessionRole.Master && sessionSongId != null) sessionSongId else currentSongId,
+                playedSongIds = if (role == SessionRole.Master && sessionSongId != null) playedSongIds + sessionSongId else playedSongIds,
                 participants = participants.map {
                     if (it.deviceId == message.deviceId) {
                         it.copy(
                             displayName = message.payload.optString("displayName", it.displayName),
                             instrumentId = message.payload.optNullableString("instrumentId"),
-                            localSongId = message.payload.optNullableString("localSongId"),
+                            localSongId = localSongId,
+                            role = role,
                             lastSeenMs = now(),
                         )
                     } else {
@@ -357,28 +355,33 @@ class LanSessionManager(
                 },
             )
         }
-    }
-
-    private fun handleMasterElevate(message: LanMessage) {
-        val current = state ?: return
-        val ok = hashSessionPassword(message.payload.getString("password"), current.passwordSalt) == current.passwordHash
-        if (!ok) {
-            clients[message.deviceId]?.send(reply("error", message.requestId, JSONObject().put("code", "bad_password").put("message", "Wrong password")))
-            return
+        if (role == SessionRole.Master && sessionSongId != null) {
+            broadcast("command.open_song", JSONObject().put("songId", sessionSongId).put("sourceDeviceId", message.deviceId))
+            onOpenSong(sessionSongId)
         }
-        mutateState {
-            copy(participants = participants.map {
-                if (it.deviceId == message.deviceId) it.copy(role = SessionRole.Master) else it
-            })
-        }
-        clients[message.deviceId]?.send(reply("master.elevate.ok", message.requestId, JSONObject().put("role", "master")))
     }
 
     private fun handleSetSong(message: LanMessage) {
-        ifMaster(message.deviceId) {
-            val songId = message.payload.getString("songId")
-            setSessionSong(songId)
+        val songId = message.payload.getString("songId")
+        applySessionSong(songId, sourceDeviceId = message.deviceId, openLocally = true)
+    }
+
+    private fun applySessionSong(songId: String, sourceDeviceId: String, openLocally: Boolean) {
+        if (!isCoordinator) return
+        mutateState {
+            copy(
+                currentSongId = songId,
+                playedSongIds = playedSongIds + songId,
+                participants = participants.map {
+                    it.copy(
+                        localSongId = songId,
+                        lastSeenMs = if (it.deviceId == sourceDeviceId) now() else it.lastSeenMs,
+                    )
+                },
+            )
         }
+        broadcast("command.open_song", JSONObject().put("songId", songId).put("sourceDeviceId", sourceDeviceId))
+        if (openLocally) onOpenSong(songId)
     }
 
     private fun receiveState(json: JSONObject) {
@@ -397,10 +400,6 @@ class LanSessionManager(
         if (isCoordinator && broadcastToClients) {
             broadcast("state.full", JSONObject().put("state", current.toJson()))
         }
-    }
-
-    private fun ifMaster(deviceId: String, block: () -> Unit) {
-        if (state?.participants?.firstOrNull { it.deviceId == deviceId }?.role == SessionRole.Master) block()
     }
 
     private fun broadcast(type: String, payload: JSONObject) {

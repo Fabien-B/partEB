@@ -41,8 +41,7 @@ data class LanSessionState(
     val playedSongIds: Set<String>,
     val participants: List<LanParticipant>,
 ) {
-    fun toAppState(localDeviceId: String): SessionState {
-        val localRole = participants.firstOrNull { it.deviceId == localDeviceId }?.role ?: SessionRole.Musician
+    fun toAppState(localDeviceId: String, localRole: SessionRole): SessionState {
         return SessionState(
             sessionId = sessionId,
             epoch = epoch,
@@ -60,7 +59,11 @@ data class LanSessionState(
                     displayName = it.displayName,
                     instrumentId = it.instrumentId,
                     localSongId = it.localSongId,
-                    isMaster = it.role == SessionRole.Master,
+                    isMaster = if (it.deviceId == localDeviceId) {
+                        localRole == SessionRole.Master
+                    } else {
+                        it.role == SessionRole.Master
+                    },
                 )
             },
         )
@@ -175,4 +178,3 @@ fun JSONArray.toStringSet(): Set<String> =
     buildSet {
         for (index in 0 until length()) add(getString(index))
     }
-

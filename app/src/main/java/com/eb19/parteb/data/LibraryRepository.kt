@@ -31,6 +31,9 @@ class LibraryRepository(
     private val _localSongId = MutableStateFlow<String?>(null)
     private val _discoveredSessions = MutableStateFlow<List<DiscoveredLanSession>>(emptyList())
     private val _remoteOpenSong = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    @Volatile
+    private var localSessionRole = SessionRole.Musician
+    private var pendingSessionSongId: String? = null
     private var lan: LanSessionManager? = null
 
     val songCount: Flow<Int> = dao.observeSongCount()
@@ -51,7 +54,7 @@ class LibraryRepository(
             val manager = LanSessionManager(
                 context = context,
                 deviceId = deviceId,
-                onState = { state -> _session.value = state?.toAppState(deviceId) },
+                onState = { state -> _session.value = state?.toAppState(deviceId, localSessionRole) },
                 onOpenSong = ::openSessionSongFromCommand,
             )
             lan = manager
@@ -90,10 +93,19 @@ class LibraryRepository(
             if (next == this) this else next
         }
         if (updated != session) _session.value = updated
-        lan?.updateParticipant(displayName, instrumentId, _localSongId.value)
+        val requestedSessionSongId = pendingSessionSongId
+        pendingSessionSongId = null
+        lan?.updateParticipant(
+            displayName = displayName,
+            instrumentId = instrumentId,
+            localSongId = _localSongId.value,
+            isMaster = localSessionRole == SessionRole.Master,
+            sessionSongId = requestedSessionSongId,
+        )
     }
 
     fun createSession(name: String, password: String, displayName: String, instrumentId: String?) {
+        localSessionRole = SessionRole.Master
         lan?.createSession(
             name = name,
             password = password,
@@ -104,6 +116,7 @@ class LibraryRepository(
     }
 
     fun joinSession(session: DiscoveredLanSession, displayName: String, instrumentId: String?) {
+        localSessionRole = SessionRole.Musician
         lan?.joinSession(session, displayName, instrumentId, _localSongId.value)
     }
 
@@ -134,6 +147,7 @@ class LibraryRepository(
     }
 
     fun leaveSession() {
+        localSessionRole = SessionRole.Musician
         lan?.leaveSession()
         _session.value = null
     }
@@ -146,15 +160,16 @@ class LibraryRepository(
             password == session.password
         }
         if (!passwordMatches) return false
-        lan?.becomeMaster(password)
+        localSessionRole = SessionRole.Master
         _session.value = session.copy(role = SessionRole.Master).withLocalParticipant { copy(isMaster = true) }
         return true
     }
 
     fun setSessionSong(songId: String) {
         val session = _session.value ?: return
-        if (session.role != SessionRole.Master) return
+        if (localSessionRole != SessionRole.Master) return
         val manager = lan
+        pendingSessionSongId = songId
         manager?.setSessionSong(songId)
         _localSongId.value = songId
         _session.value = session.copy(
@@ -172,7 +187,7 @@ class LibraryRepository(
 
     fun setSessionPassword(password: String) {
         val session = _session.value ?: return
-        if (session.role != SessionRole.Master) return
+        if (localSessionRole != SessionRole.Master) return
         lan?.changePassword(password)
         val salt = newPasswordSalt()
         _session.value = session.copy(password = password, passwordSalt = salt, passwordHash = hashSessionPassword(password, salt))
@@ -180,7 +195,7 @@ class LibraryRepository(
 
     fun setSessionName(name: String) {
         val session = _session.value ?: return
-        if (session.role != SessionRole.Master) return
+        if (localSessionRole != SessionRole.Master) return
         lan?.renameSession(name)
         _session.value = session.copy(name = name.trim().ifBlank { session.name })
     }
