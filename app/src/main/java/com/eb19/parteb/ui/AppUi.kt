@@ -1257,14 +1257,16 @@ private fun SessionScreen(
                                 Text("Wrong password", color = MaterialTheme.colorScheme.error)
                             }
                         }
-                        OutlinedButton(
-                            onClick = {
-                                repository.leaveSession()
-                                goBack()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Leave session")
+                        if (activeSession.role != SessionRole.Master) {
+                            OutlinedButton(
+                                onClick = {
+                                    repository.leaveSession()
+                                    goBack()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Leave session")
+                            }
                         }
                     }
                 }
