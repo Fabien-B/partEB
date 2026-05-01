@@ -596,67 +596,6 @@ private fun LibraryScreen(
                             onReturnToSessionSong = syncToSessionSong,
                         )
                     }
-                    if (tab == 0 && selectedBook != null) {
-                        Box {
-                            DropdownMenu(
-                                expanded = bookFabMenuOpen,
-                                onDismissRequest = { bookFabMenuOpen = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Create book") },
-                                    leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = null)
-                                    },
-                                    onClick = {
-                                        bookFabMenuOpen = false
-                                        createBookOpen = true
-                                    },
-                                )
-                                if (!viewOriginalBook && !bookEditMode) {
-                                    DropdownMenuItem(
-                                        text = { Text("Edit book") },
-                                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
-                                        onClick = {
-                                            bookFabMenuOpen = false
-                                            requestEditBook()
-                                        },
-                                    )
-                                }
-                                if (selectedBook.isProtected) {
-                                    DropdownMenuItem(
-                                        text = { Text(if (viewOriginalBook) "View edited" else "View original") },
-                                        leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
-                                        enabled = bookHasChanges,
-                                        onClick = {
-                                            bookFabMenuOpen = false
-                                            viewOriginalBook = !viewOriginalBook
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Revert") },
-                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                                        enabled = !viewOriginalBook && bookHasChanges,
-                                        onClick = {
-                                            bookFabMenuOpen = false
-                                            confirmRevertBook = true
-                                        },
-                                    )
-                                }
-                                HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text("Remove book") },
-                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                                    onClick = {
-                                        bookFabMenuOpen = false
-                                        confirmRemoveBook = true
-                                    },
-                                )
-                            }
-                            FloatingActionButton(onClick = { bookFabMenuOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
-                            }
-                        }
-                    }
                     if (tab == 0 && selectedBook != null && !viewOriginalBook && bookEditMode) {
                         FloatingActionButton(onClick = { bookEditMode = false }) {
                             Icon(
@@ -697,15 +636,82 @@ private fun LibraryScreen(
                     }
                 }
                 if (tab == 0) {
-                    BookPicker(
-                        books = books,
-                        selectedBook = selectedBook,
-                        scrollState = bookScrollState,
-                        onSelect = {
-                            viewOriginalBook = false
-                            onSelectedBookIdChange(it.id)
-                        },
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BookPicker(
+                            books = books,
+                            selectedBook = selectedBook,
+                            scrollState = bookScrollState,
+                            modifier = Modifier.weight(1f),
+                            onSelect = {
+                                viewOriginalBook = false
+                                onSelectedBookIdChange(it.id)
+                            },
+                        )
+                        if (selectedBook != null) {
+                            Box {
+                                IconButton(onClick = { bookFabMenuOpen = true }) {
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
+                                }
+                                DropdownMenu(
+                                    expanded = bookFabMenuOpen,
+                                    onDismissRequest = { bookFabMenuOpen = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Create book") },
+                                        leadingIcon = {
+                                            Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            bookFabMenuOpen = false
+                                            createBookOpen = true
+                                        },
+                                    )
+                                    if (!viewOriginalBook && !bookEditMode) {
+                                        DropdownMenuItem(
+                                            text = { Text("Edit book") },
+                                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                            onClick = {
+                                                bookFabMenuOpen = false
+                                                requestEditBook()
+                                            },
+                                        )
+                                    }
+                                    if (selectedBook.isProtected) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (viewOriginalBook) "View edited" else "View original") },
+                                            leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
+                                            enabled = bookHasChanges,
+                                            onClick = {
+                                                bookFabMenuOpen = false
+                                                viewOriginalBook = !viewOriginalBook
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Revert") },
+                                            leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                            enabled = !viewOriginalBook && bookHasChanges,
+                                            onClick = {
+                                                bookFabMenuOpen = false
+                                                confirmRevertBook = true
+                                            },
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("Remove book") },
+                                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                        onClick = {
+                                            bookFabMenuOpen = false
+                                            confirmRemoveBook = true
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 if (tab == 1) {
                     OutlinedTextField(
@@ -864,10 +870,11 @@ private fun BookPicker(
     books: List<BookEntity>,
     selectedBook: BookEntity?,
     scrollState: ScrollState,
+    modifier: Modifier = Modifier,
     onSelect: (BookEntity) -> Unit,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(scrollState)
             .padding(horizontal = 12.dp, vertical = 8.dp),
