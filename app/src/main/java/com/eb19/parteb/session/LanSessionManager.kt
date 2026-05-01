@@ -210,6 +210,7 @@ class LanSessionManager(
                 )
             }
             broadcast("command.open_song", JSONObject().put("songId", songId).put("sourceDeviceId", deviceId))
+            onOpenSong(songId)
         } else {
             sendToCoordinator("session.set_song", JSONObject().put("songId", songId))
         }

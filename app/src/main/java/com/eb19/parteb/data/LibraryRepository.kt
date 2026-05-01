@@ -52,10 +52,7 @@ class LibraryRepository(
                 context = context,
                 deviceId = deviceId,
                 onState = { state -> _session.value = state?.toAppState(deviceId) },
-                onOpenSong = { songId ->
-                    _localSongId.value = songId
-                    _remoteOpenSong.tryEmit(songId)
-                },
+                onOpenSong = ::openSessionSongFromCommand,
             )
             lan = manager
             manager.startDiscovery()
@@ -157,13 +154,20 @@ class LibraryRepository(
     fun setSessionSong(songId: String) {
         val session = _session.value ?: return
         if (session.role != SessionRole.Master) return
-        lan?.setSessionSong(songId)
+        val manager = lan
+        manager?.setSessionSong(songId)
         _localSongId.value = songId
         _session.value = session.copy(
             currentSongId = songId,
             playedSongIds = session.playedSongIds + songId,
         )
             .withParticipants { copy(localSongId = songId) }
+        if (manager == null) _remoteOpenSong.tryEmit(songId)
+    }
+
+    private fun openSessionSongFromCommand(songId: String) {
+        _localSongId.value = songId
+        _remoteOpenSong.tryEmit(songId)
     }
 
     fun setSessionPassword(password: String) {
