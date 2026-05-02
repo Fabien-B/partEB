@@ -7,12 +7,14 @@ import com.eb19.parteb.data.SessionRole
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.Closeable
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +36,7 @@ class LanSessionManager(
     private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val clients = mutableMapOf<String, PeerConnection>()
+    private val discoveredServiceIds = mutableMapOf<String, String>()
     private val _discoveredSessions = MutableStateFlow<List<DiscoveredLanSession>>(emptyList())
 
     val discoveredSessions: StateFlow<List<DiscoveredLanSession>> = _discoveredSessions
@@ -46,6 +49,7 @@ class LanSessionManager(
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var isCoordinator = false
+    private var sessionClosing = false
 
     fun startDiscovery() {
         if (discoveryListener != null) return
@@ -62,6 +66,7 @@ class LanSessionManager(
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 val sessionId = serviceInfo.attributes["sessionId"]?.decodeToString()
+                    ?: synchronized(discoveredServiceIds) { discoveredServiceIds.remove(serviceInfo.serviceName) }
                 if (sessionId != null) {
                     _discoveredSessions.value = _discoveredSessions.value.filterNot { it.sessionId == sessionId }
                 }
@@ -78,6 +83,7 @@ class LanSessionManager(
                             val sessionName = resolved.attributes["sessionName"]?.decodeToString() ?: resolved.serviceName
                             val coordinatorId = resolved.attributes["coordinatorId"]?.decodeToString().orEmpty()
                             val host = resolved.host?.hostAddress ?: return
+                            synchronized(discoveredServiceIds) { discoveredServiceIds[resolved.serviceName] = sessionId }
                             val item = DiscoveredLanSession(
                                 sessionId = sessionId,
                                 sessionName = sessionName,
@@ -99,6 +105,8 @@ class LanSessionManager(
     fun stopDiscovery() {
         discoveryListener?.let { runCatching { nsd.stopServiceDiscovery(it) } }
         discoveryListener = null
+        synchronized(discoveredServiceIds) { discoveredServiceIds.clear() }
+        _discoveredSessions.value = emptyList()
     }
 
     fun createSession(
@@ -109,6 +117,7 @@ class LanSessionManager(
         localSongId: String?,
     ) {
         leaveSession()
+        sessionClosing = false
         val salt = newPasswordSalt()
         state = LanSessionState(
             sessionId = UUID.randomUUID().toString(),
@@ -136,8 +145,13 @@ class LanSessionManager(
 
     fun joinSession(session: DiscoveredLanSession, displayName: String, instrumentId: String?, localSongId: String?) {
         leaveSession()
+        sessionClosing = false
         scope.launch {
-            val socket = Socket(session.host, session.port)
+            val socket = runCatching { Socket(session.host, session.port) }.getOrNull()
+                ?: run {
+                    removeDiscoveredSession(session.sessionId)
+                    return@launch
+                }
             val connection = PeerConnection(deviceId, socket)
             clientConnection = connection
             connection.send(
@@ -233,19 +247,22 @@ class LanSessionManager(
     }
 
     fun leaveSession() {
+        sessionClosing = true
         registrationListener?.let { runCatching { nsd.unregisterService(it) } }
         registrationListener = null
         acceptJob?.cancel()
         heartbeatJob?.cancel()
-        clients.values.forEach { it.close() }
-        clients.clear()
+        state = null
+        onState(null)
+        val connections = synchronized(clients) {
+            clients.values.toList().also { clients.clear() }
+        }
+        connections.forEach { it.close() }
         clientConnection?.close()
         clientConnection = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         isCoordinator = false
-        state = null
-        onState(null)
     }
 
     override fun close() {
@@ -280,13 +297,32 @@ class LanSessionManager(
     private suspend fun readLoop(connection: PeerConnection) {
         try {
             while (scope.coroutineContext.isActive) {
-                val line = connection.reader.readLine() ?: break
-                handleMessage(connection, LanMessage.parse(line))
+                val line = try {
+                    connection.reader.readLine()
+                } catch (_: IOException) {
+                    break
+                } ?: break
+                val message = try {
+                    LanMessage.parse(line)
+                } catch (_: Exception) {
+                    continue
+                }
+                try {
+                    handleMessage(connection, message)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    continue
+                }
             }
         } finally {
-            if (isCoordinator && connection.deviceId.isNotBlank()) {
-                clients.remove(connection.deviceId)
+            if (isCoordinator && !sessionClosing && connection.deviceId.isNotBlank()) {
+                synchronized(clients) { clients.remove(connection.deviceId) }
                 mutateState { copy(participants = participants.filterNot { it.deviceId == connection.deviceId }) }
+            } else if (!isCoordinator && !sessionClosing && clientConnection === connection) {
+                clientConnection = null
+                state = null
+                onState(null)
             }
             connection.close()
         }
@@ -312,9 +348,14 @@ class LanSessionManager(
     }
 
     private fun handleJoin(connection: PeerConnection, message: LanMessage) {
-        val current = state ?: return
+        val current = state
+        if (current == null || sessionClosing) {
+            connection.send(reply("session.ended", message.requestId, JSONObject().put("reason", "ended")))
+            connection.close()
+            return
+        }
         connection.deviceId = message.deviceId
-        clients[message.deviceId] = connection
+        synchronized(clients) { clients[message.deviceId] = connection }
         val participant = LanParticipant(
             deviceId = message.deviceId,
             displayName = message.payload.optString("displayName", "Musician"),
@@ -404,7 +445,8 @@ class LanSessionManager(
 
     private fun broadcast(type: String, payload: JSONObject) {
         val current = state
-        clients.values.forEach {
+        val connections = synchronized(clients) { clients.values.toList() }
+        connections.forEach {
             it.send(LanMessage(type = type, sessionId = current?.sessionId, deviceId = deviceId, requestId = null, payload = payload))
         }
     }
@@ -439,6 +481,13 @@ class LanSessionManager(
     }
 
     private fun now(): Long = System.currentTimeMillis()
+
+    private fun removeDiscoveredSession(sessionId: String) {
+        synchronized(discoveredServiceIds) {
+            discoveredServiceIds.entries.removeAll { it.value == sessionId }
+        }
+        _discoveredSessions.value = _discoveredSessions.value.filterNot { it.sessionId == sessionId }
+    }
 
     private class PeerConnection(var deviceId: String, private val socket: Socket) : Closeable {
         val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
