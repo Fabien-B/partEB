@@ -12,6 +12,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,8 @@ class LanSessionManager(
     private val deviceId: String,
     private val onState: (LanSessionState?) -> Unit,
     private val onOpenSong: (String) -> Unit,
+    private val onMissingPdfRequest: suspend (LanMissingPdfRequest) -> ByteArray?,
+    private val onMissingPdfReceived: suspend (LanMissingPdfFile) -> Boolean,
 ) : Closeable {
     private val appContext = context.applicationContext
     private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -219,6 +222,19 @@ class LanSessionManager(
         }
     }
 
+    fun requestMissingPdf(partId: String, archivePath: String, expectedSha256: String) {
+        val payload = JSONObject()
+            .put("partId", partId)
+            .put("archivePath", archivePath)
+            .put("sha256", expectedSha256)
+            .put("targetDeviceId", deviceId)
+        if (isCoordinator) {
+            scope.launch { handleMissingPdfRequest(deviceId, payload) }
+        } else {
+            sendToCoordinator("pdf.request", payload)
+        }
+    }
+
     fun renameSession(name: String) {
         if (isCoordinator) {
             mutateState { copy(sessionName = name.trim().ifBlank { sessionName }) }
@@ -341,6 +357,8 @@ class LanSessionManager(
                 val songId = message.payload.getString("songId")
                 onOpenSong(songId)
             }
+            "pdf.request" -> handleMissingPdfRequest(message.deviceId, message.payload)
+            "pdf.file" -> handleMissingPdfFile(message.payload)
             "session.ended" -> leaveSession()
             "ping" -> connection.send(reply("pong", message.requestId, JSONObject().put("timeMs", now())))
             "pong" -> Unit
@@ -407,6 +425,62 @@ class LanSessionManager(
         applySessionSong(songId, sourceDeviceId = message.deviceId, openLocally = true)
     }
 
+    private suspend fun handleMissingPdfRequest(requesterDeviceId: String, payload: JSONObject) {
+        val request = LanMissingPdfRequest(
+            partId = payload.getString("partId"),
+            archivePath = payload.getString("archivePath"),
+            sha256 = payload.getString("sha256"),
+        )
+        val targetDeviceId = payload.optString("targetDeviceId", requesterDeviceId)
+        val bytes = onMissingPdfRequest(request)
+        if (bytes != null) {
+            sendMissingPdfFile(targetDeviceId, request, bytes)
+            return
+        }
+        if (isCoordinator) {
+            broadcastExcept(
+                "pdf.request",
+                payload.put("targetDeviceId", targetDeviceId),
+                excludedDeviceId = requesterDeviceId,
+            )
+        }
+    }
+
+    private suspend fun handleMissingPdfFile(payload: JSONObject) {
+        val targetDeviceId = payload.getString("targetDeviceId")
+        if (targetDeviceId != deviceId) {
+            if (isCoordinator) {
+                synchronized(clients) { clients[targetDeviceId] }
+                    ?.send(LanMessage(type = "pdf.file", sessionId = state?.sessionId, deviceId = deviceId, requestId = null, payload = payload))
+            }
+            return
+        }
+        val file = LanMissingPdfFile(
+            partId = payload.getString("partId"),
+            archivePath = payload.getString("archivePath"),
+            sha256 = payload.getString("sha256"),
+            bytes = Base64.getDecoder().decode(payload.getString("dataBase64")),
+        )
+        onMissingPdfReceived(file)
+    }
+
+    private fun sendMissingPdfFile(targetDeviceId: String, request: LanMissingPdfRequest, bytes: ByteArray) {
+        val payload = JSONObject()
+            .put("targetDeviceId", targetDeviceId)
+            .put("partId", request.partId)
+            .put("archivePath", request.archivePath)
+            .put("sha256", request.sha256)
+            .put("dataBase64", Base64.getEncoder().encodeToString(bytes))
+        if (targetDeviceId == deviceId) {
+            scope.launch { handleMissingPdfFile(payload) }
+        } else if (isCoordinator) {
+            synchronized(clients) { clients[targetDeviceId] }
+                ?.send(LanMessage(type = "pdf.file", sessionId = state?.sessionId, deviceId = deviceId, requestId = null, payload = payload))
+        } else {
+            sendToCoordinator("pdf.file", payload)
+        }
+    }
+
     private fun applySessionSong(songId: String, sourceDeviceId: String, openLocally: Boolean) {
         if (!isCoordinator) return
         mutateState {
@@ -446,6 +520,16 @@ class LanSessionManager(
     private fun broadcast(type: String, payload: JSONObject) {
         val current = state
         val connections = synchronized(clients) { clients.values.toList() }
+        connections.forEach {
+            it.send(LanMessage(type = type, sessionId = current?.sessionId, deviceId = deviceId, requestId = null, payload = payload))
+        }
+    }
+
+    private fun broadcastExcept(type: String, payload: JSONObject, excludedDeviceId: String) {
+        val current = state
+        val connections = synchronized(clients) {
+            clients.filterKeys { it != excludedDeviceId }.values.toList()
+        }
         connections.forEach {
             it.send(LanMessage(type = type, sessionId = current?.sessionId, deviceId = deviceId, requestId = null, payload = payload))
         }

@@ -6,9 +6,12 @@ import com.eb19.parteb.domain.slugId
 import com.eb19.parteb.importer.LibraryImporter
 import com.eb19.parteb.session.DiscoveredLanSession
 import com.eb19.parteb.session.LanSessionManager
+import com.eb19.parteb.session.LanMissingPdfFile
+import com.eb19.parteb.session.LanMissingPdfRequest
 import com.eb19.parteb.session.SessionForegroundService
 import com.eb19.parteb.session.hashSessionPassword
 import com.eb19.parteb.session.newPasswordSalt
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +60,8 @@ class LibraryRepository(
                 deviceId = deviceId,
                 onState = { state -> _session.value = state?.toAppState(deviceId, localSessionRole) },
                 onOpenSong = ::openSessionSongFromCommand,
+                onMissingPdfRequest = ::readPdfForLanRequest,
+                onMissingPdfReceived = ::importLanMissingPdf,
             )
             lan = manager
             manager.startDiscovery()
@@ -233,6 +238,14 @@ class LibraryRepository(
     suspend fun importMissingPdfs(uri: Uri): ImportSummary =
         runImport { LibraryImporter(context, dao) { _importProgress.value = it }.importMissingPdfs(uri) }
 
+    fun requestMissingPdf(part: PartWithInstrument) {
+        lan?.requestMissingPdf(
+            partId = part.id,
+            archivePath = part.pdfArchivePath,
+            expectedSha256 = part.expectedSha256,
+        )
+    }
+
     suspend fun resolvePart(partId: String): ResolvedPart? {
         val part = dao.getPart(partId) ?: return null
         val official = part.pdfFileId?.let { dao.getPdfFile(it) }
@@ -281,6 +294,32 @@ class LibraryRepository(
             _importProgress.value = null
         }
     }
+
+    private suspend fun readPdfForLanRequest(request: LanMissingPdfRequest): ByteArray? =
+        withContext(Dispatchers.IO) {
+            val part = dao.getPart(request.partId) ?: return@withContext null
+            if (part.pdfArchivePath != request.archivePath) return@withContext null
+            if (!part.expectedSha256.equals(request.sha256, ignoreCase = true)) return@withContext null
+            val pdfId = part.pdfFileId ?: return@withContext null
+            val pdf = dao.getPdfFile(pdfId) ?: return@withContext null
+            if (!pdf.sha256.equals(request.sha256, ignoreCase = true)) return@withContext null
+            val file = File(pdf.localPath)
+            if (!file.isFile) return@withContext null
+            file.readBytes()
+        }
+
+    private suspend fun importLanMissingPdf(file: LanMissingPdfFile): Boolean =
+        runCatching {
+            runImport {
+                LibraryImporter(context, dao) { _importProgress.value = it }
+                    .importReceivedMissingPdf(
+                        partId = file.partId,
+                        archivePath = file.archivePath,
+                        expectedSha256 = file.sha256,
+                        bytes = file.bytes,
+                    )
+            }
+        }.isSuccess
 }
 
 enum class SessionRole { Musician, Master }

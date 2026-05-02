@@ -1577,7 +1577,12 @@ private fun MissingPartsScreen(
     var filterDialogOpen by remember { mutableStateOf(false) }
     val selectedFilterInstrument = instruments.firstOrNull { it.id == filterInstrumentId }
     val parts by repository.missingParts(filterInstrumentId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeSession by repository.session.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    fun requestMissingPdf(part: PartWithInstrument) {
+        repository.requestMissingPdf(part)
+        scope.launch { snackbar.showSnackbar("PDF requested") }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -1597,6 +1602,16 @@ private fun MissingPartsScreen(
                     }
                 },
                 actions = {
+                    if (activeSession != null && parts.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                parts.forEach { repository.requestMissingPdf(it) }
+                                scope.launch { snackbar.showSnackbar("PDFs requested") }
+                            },
+                        ) {
+                            Icon(Icons.Filled.Sync, contentDescription = "Request from session")
+                        }
+                    }
                     IconButton(onClick = { launcher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
                         Icon(Icons.Filled.FileDownload, contentDescription = "Import")
                     }
@@ -1650,8 +1665,16 @@ private fun MissingPartsScreen(
                         ListRow(
                             title = "${part.instrumentName} - ${displayVoice(part.voice)}",
                             subtitle = part.pdfArchivePath,
-                            onClick = {},
-                            enabled = false,
+                            onClick = { requestMissingPdf(part) },
+                            enabled = activeSession != null,
+                            trailing = {
+                                IconButton(
+                                    onClick = { requestMissingPdf(part) },
+                                    enabled = activeSession != null,
+                                ) {
+                                    Icon(Icons.Filled.Sync, contentDescription = "Request from session")
+                                }
+                            },
                         )
                     }
                 }

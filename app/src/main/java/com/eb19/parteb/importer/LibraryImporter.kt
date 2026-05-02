@@ -125,6 +125,43 @@ class LibraryImporter(
         return ImportSummary(pdfsImported = imported, message = "$imported PDF(s) imported")
     }
 
+    suspend fun importReceivedMissingPdf(
+        partId: String,
+        archivePath: String,
+        expectedSha256: String,
+        bytes: ByteArray,
+    ): ImportSummary {
+        val part = dao.getPart(partId) ?: throw ImportException("Matching part is missing")
+        if (part.isAvailable) return ImportSummary(message = "PDF already installed")
+        if (part.pdfArchivePath != archivePath) throw ImportException("PDF path does not match this part")
+        if (!part.expectedSha256.equals(expectedSha256, ignoreCase = true)) {
+            throw ImportException("PDF hash does not match this part")
+        }
+
+        progress(ImportProgress("Receiving PDF"))
+        val source = File.createTempFile("received", ".pdf", context.cacheDir)
+        FileOutputStream(source).use { output -> output.write(bytes) }
+        val actualSha = sha256(source)
+        if (!actualSha.equals(part.expectedSha256, ignoreCase = true)) {
+            source.delete()
+            throw ImportException("Received PDF hash is invalid")
+        }
+
+        progress(ImportProgress("Saving received PDF"))
+        val stored = copyPdfToInternal(source)
+        source.delete()
+        val pdf = PdfFileEntity(
+            id = actualSha,
+            archivePath = part.pdfArchivePath,
+            sha256 = actualSha,
+            localPath = stored.absolutePath,
+        )
+        dao.upsertPdfFiles(listOf(pdf))
+        dao.markPartAvailable(part.id, pdf.id, pageCount(stored))
+        progress(ImportProgress("PDF received", 1, 1))
+        return ImportSummary(pdfsImported = 1, message = "PDF received")
+    }
+
     suspend fun replaceOverride(partId: String, uri: Uri): ImportSummary {
         progress(ImportProgress("Reading PDF"))
         val source = File.createTempFile("override", ".pdf", context.cacheDir)

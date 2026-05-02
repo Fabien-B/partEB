@@ -31,6 +31,19 @@ data class LanParticipant(
     val lastSeenMs: Long,
 )
 
+data class LanMissingPdfRequest(
+    val partId: String,
+    val archivePath: String,
+    val sha256: String,
+)
+
+data class LanMissingPdfFile(
+    val partId: String,
+    val archivePath: String,
+    val sha256: String,
+    val bytes: ByteArray,
+)
+
 data class LanSessionState(
     val sessionId: String,
     val epoch: Int,
