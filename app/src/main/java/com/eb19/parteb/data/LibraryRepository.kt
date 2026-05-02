@@ -6,6 +6,7 @@ import com.eb19.parteb.domain.slugId
 import com.eb19.parteb.importer.LibraryImporter
 import com.eb19.parteb.session.DiscoveredLanSession
 import com.eb19.parteb.session.LanSessionManager
+import com.eb19.parteb.session.SessionForegroundService
 import com.eb19.parteb.session.hashSessionPassword
 import com.eb19.parteb.session.newPasswordSalt
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,7 @@ class LibraryRepository(
 
     fun createSession(name: String, password: String, displayName: String, instrumentId: String?) {
         localSessionRole = SessionRole.Master
+        SessionForegroundService.start(context)
         lan?.createSession(
             name = name,
             password = password,
@@ -149,6 +151,7 @@ class LibraryRepository(
     fun leaveSession() {
         localSessionRole = SessionRole.Musician
         lan?.leaveSession()
+        SessionForegroundService.stop(context)
         _session.value = null
     }
 
@@ -202,6 +205,7 @@ class LibraryRepository(
 
     fun endSession() {
         lan?.endSession() ?: leaveSession()
+        SessionForegroundService.stop(context)
     }
 
     fun returnToSessionSong(): String? {
