@@ -15,11 +15,17 @@ class ProfileStore(private val context: Context) {
     private val selectedInstrumentKey = stringPreferencesKey("selected_instrument_id")
     private val displayNameKey = stringPreferencesKey("display_name")
     private val deviceIdKey = stringPreferencesKey("device_id")
+    private val sessionRoleKey = stringPreferencesKey("session_role")
+    private val rememberedLanSessionKey = stringPreferencesKey("remembered_lan_session")
 
     val selectedInstrumentId: Flow<String?> =
         context.profileDataStore.data.map { it[selectedInstrumentKey] }
     val displayName: Flow<String> =
         context.profileDataStore.data.map { it[displayNameKey]?.takeIf(String::isNotBlank) ?: "Musician" }
+    val sessionRole: Flow<SessionRole> =
+        context.profileDataStore.data.map {
+            if (it[sessionRoleKey] == SessionRole.Master.name.lowercase()) SessionRole.Master else SessionRole.Musician
+        }
     val deviceId: Flow<String> =
         context.profileDataStore.data.map { it[deviceIdKey].orEmpty() }
 
@@ -31,12 +37,27 @@ class ProfileStore(private val context: Context) {
         context.profileDataStore.edit { it[displayNameKey] = name.trim().ifBlank { "Musician" } }
     }
 
+    suspend fun setSessionRole(role: SessionRole) {
+        context.profileDataStore.edit { it[sessionRoleKey] = role.name.lowercase() }
+    }
+
     suspend fun getOrCreateDeviceId(): String {
         val current = context.profileDataStore.data.first()[deviceIdKey]
         if (!current.isNullOrBlank()) return current
         val next = UUID.randomUUID().toString()
         context.profileDataStore.edit { it[deviceIdKey] = next }
         return next
+    }
+
+    suspend fun getRememberedLanSession(): String? =
+        context.profileDataStore.data.first()[rememberedLanSessionKey]
+
+    suspend fun setRememberedLanSession(json: String) {
+        context.profileDataStore.edit { it[rememberedLanSessionKey] = json }
+    }
+
+    suspend fun clearRememberedLanSession() {
+        context.profileDataStore.edit { it.remove(rememberedLanSessionKey) }
     }
 
     suspend fun clearSelectedInstrument() {

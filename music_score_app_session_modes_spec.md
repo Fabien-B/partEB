@@ -69,6 +69,31 @@ If all masters disconnect unexpectedly:
 - any musician can become master by entering the session password
 - no specific host device is required to recover control of the session
 
+## Long-running LAN behavior
+
+The expected use case is a full rehearsal day on a dedicated WiFi network, including long idle periods where devices sleep or the app is not used.
+
+The session should behave as a LAN room:
+
+- users should not need to manually rejoin after waking the device
+- temporary socket loss should not be treated as leaving the session
+- walking out of WiFi range should not be treated as leaving the session
+- temporary router shutdown should not create a new unrelated session
+- a device should recover automatically when the app returns to foreground or the device wakes
+- a session should remain available as long as at least one device on the LAN still has the latest session state
+- stale connection indicators should be avoided; the UI should distinguish reconnecting from connected
+- setting the session song should require a live coordinator connection or a recovered coordinator role
+- if the LAN was split and later reunites, devices should converge back to one session automatically
+
+To avoid battery drain:
+
+- the app should not try to keep every device awake all day
+- background devices may stop heartbeats or use a much slower heartbeat
+- recovery should happen through LAN discovery and state reconciliation when the device wakes
+- foreground service use should be limited to cases where this is necessary and visible to the user
+
+When the device is away from the router or the router is unavailable, the session page should keep the remembered session visible in a reconnecting/offline state. It should not show a fresh empty session or require the user to create/join again.
+
 ## Session creation
 
 When the device is not currently in a session, the side panel shows:
@@ -123,4 +148,3 @@ This display name is used:
 - in the session participant list
 - for LAN discovery and identification
 - in session activity messages such as “Alex changed the session song”
-

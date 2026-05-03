@@ -1,6 +1,7 @@
 package com.eb19.parteb.session
 
 import com.eb19.parteb.data.SessionParticipant
+import com.eb19.parteb.data.SessionConnectionState
 import com.eb19.parteb.data.SessionRole
 import com.eb19.parteb.data.SessionState
 import java.security.SecureRandom
@@ -20,6 +21,8 @@ data class DiscoveredLanSession(
     val coordinatorId: String,
     val host: String,
     val port: Int,
+    val epoch: Int = 0,
+    val revision: Long = 0,
 )
 
 data class LanParticipant(
@@ -47,6 +50,7 @@ data class LanMissingPdfFile(
 data class LanSessionState(
     val sessionId: String,
     val epoch: Int,
+    val revision: Long = 0,
     val sessionName: String,
     val passwordHash: String,
     val passwordSalt: String,
@@ -54,10 +58,15 @@ data class LanSessionState(
     val playedSongIds: Set<String>,
     val participants: List<LanParticipant>,
 ) {
-    fun toAppState(localDeviceId: String, localRole: SessionRole): SessionState {
+    fun toAppState(
+        localDeviceId: String,
+        localRole: SessionRole,
+        connection: SessionConnectionState = SessionConnectionState.Connected,
+    ): SessionState {
         return SessionState(
             sessionId = sessionId,
             epoch = epoch,
+            revision = revision,
             name = sessionName,
             password = "",
             passwordHash = passwordHash,
@@ -65,6 +74,7 @@ data class LanSessionState(
             currentSongId = currentSongId,
             playedSongIds = playedSongIds,
             role = localRole,
+            connection = connection,
             localUserId = localDeviceId,
             participants = participants.map {
                 SessionParticipant(
@@ -72,11 +82,7 @@ data class LanSessionState(
                     displayName = it.displayName,
                     instrumentId = it.instrumentId,
                     localSongId = it.localSongId,
-                    isMaster = if (it.deviceId == localDeviceId) {
-                        localRole == SessionRole.Master
-                    } else {
-                        it.role == SessionRole.Master
-                    },
+                    isMaster = it.deviceId == localDeviceId && localRole == SessionRole.Master,
                 )
             },
         )
@@ -85,6 +91,7 @@ data class LanSessionState(
     fun toJson(): JSONObject = JSONObject()
         .put("sessionId", sessionId)
         .put("epoch", epoch)
+        .put("revision", revision)
         .put("sessionName", sessionName)
         .put("passwordHash", passwordHash)
         .put("passwordSalt", passwordSalt)
@@ -112,6 +119,7 @@ data class LanSessionState(
             LanSessionState(
                 sessionId = json.getString("sessionId"),
                 epoch = json.getInt("epoch"),
+                revision = json.optLong("revision", 0),
                 sessionName = json.getString("sessionName"),
                 passwordHash = json.getString("passwordHash"),
                 passwordSalt = json.getString("passwordSalt"),

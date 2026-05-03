@@ -7,6 +7,9 @@
 - Require the password only for master elevation.
 - Keep a session alive while at least one device remains connected.
 - Allow any device to become the session coordinator if the previous coordinator disappears.
+- Recover automatically after device sleep, app backgrounding, WiFi roaming, or temporary socket loss.
+- Heal temporary LAN partitions without creating permanent split sessions.
+- Avoid battery drain during long idle periods.
 - Keep protocol messages simple JSON over TCP.
 
 ## Transport
@@ -73,7 +76,71 @@ If the coordinator connection is lost:
 4. It starts advertising the same `sessionId`.
 5. Other devices reconnect to the new advertisement.
 
-If two coordinators appear with the same `sessionId`, the higher `epoch` wins. If epochs match, the lower `coordinatorId` wins.
+If two coordinators appear with the same `sessionId`, they must reconcile instead of continuing as separate sessions.
+
+Coordinator election after reconciliation:
+
+1. Prefer the coordinator with the highest `epoch`.
+2. If epochs match, prefer the coordinator whose state has the highest `revision`.
+3. If revisions match, prefer the lower `coordinatorId`.
+
+The losing coordinator stops advertising and reconnects to the winner as a client.
+
+## Partition Healing
+
+The WiFi router may be switched off, devices may wander out of range, or Android may temporarily disconnect WiFi while sleeping. These cases create a LAN partition. A partition must be treated as a temporary connectivity problem, not as a reason to create a new unrelated session.
+
+Each device persists the latest known session identity and state:
+
+- `sessionId`
+- `sessionName`
+- `epoch`
+- `revision`
+- password hash and salt
+- current session song
+- played song ids
+- local participant identity and role
+- last explicit `session.end` marker, if any
+
+Rules:
+
+- Devices that already know a non-ended session must revive the same `sessionId`; they must not generate a new `sessionId` just because discovery is temporarily empty.
+- A device may become a temporary coordinator for the remembered `sessionId` if it cannot find another coordinator after a recovery window.
+- Temporary coordinators must advertise the remembered `sessionId`, `epoch`, `revision`, and `coordinatorId`.
+- When partitions merge and multiple coordinators for the same `sessionId` are discovered, all devices converge on the election winner above.
+- State changes made while partitioned are accepted only if they have a monotonically increasing `revision` and an operation id unique per device.
+- For concurrent master commands, deterministic conflict resolution is used: highest `revision` wins; if equal, compare command timestamp; if still equal, compare source `deviceId`.
+- Participant presence is merged by `deviceId`, keeping the newest participant record.
+- Explicit `session.end` wins over revival only if it has a valid higher revision or an end marker newer than the local remembered state.
+- The UI should show `reconnecting` or `offline session` during a partition, not `not connected`, unless the user explicitly leaves or the remembered session expires.
+
+The goal is eventual convergence: after the WiFi/router returns, all devices with the same remembered session settle on one coordinator and one session state.
+
+## LAN Room Lifecycle
+
+For the dedicated rehearsal WiFi use case, membership is defined by LAN presence rather than a manual join action.
+
+- A device connected to the rehearsal WiFi should automatically discover and join the active PartEB session.
+- If no active session is found after a short discovery window, the device may create or revive the LAN room.
+- The app should remember the latest known session state locally.
+- A sleeping or backgrounded device may drop TCP sockets and NSD registration.
+- Dropping a socket is not the same as leaving the session.
+- On wake or app foreground, the device should restart discovery, reconnect to the current coordinator, and publish its latest local participant state.
+- If the previous coordinator disappeared while devices were sleeping, the awake devices elect a new coordinator using the coordinator failover rules.
+- A session ends only when a master explicitly ends it, or when no device has seen the session on the LAN for a long expiry window.
+
+The LAN room therefore behaves as durable rehearsal state, while individual TCP connections are disposable.
+
+## Battery Policy
+
+The protocol should avoid keeping devices awake solely to preserve a socket.
+
+- Use active heartbeats only while the app is foregrounded, displaying session content, transferring files, or acting as coordinator.
+- Use a slower idle heartbeat when the app is backgrounded but the device remains awake.
+- Allow Android to suspend sockets during sleep.
+- On wake, recover through discovery and state reconciliation instead of relying on an always-on connection.
+- Avoid high-frequency multicast or broadcast traffic.
+- Avoid holding WiFi or multicast locks except during short discovery windows, coordinator advertisement, or active transfers.
 
 ## Session State
 
@@ -83,6 +150,7 @@ The authoritative state is:
 {
   "sessionId": "uuid",
   "epoch": 1,
+  "revision": 12,
   "sessionName": "Rehearsal",
   "passwordHash": "base64",
   "passwordSalt": "base64",
@@ -371,4 +439,3 @@ Implement in this order:
 6. Add state broadcasts and master commands.
 7. Add heartbeat and participant timeout.
 8. Add coordinator failover.
-

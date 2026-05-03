@@ -8,21 +8,25 @@ import com.eb19.parteb.session.DiscoveredLanSession
 import com.eb19.parteb.session.LanSessionManager
 import com.eb19.parteb.session.LanMissingPdfFile
 import com.eb19.parteb.session.LanMissingPdfRequest
+import com.eb19.parteb.session.LanSessionState
 import com.eb19.parteb.session.SessionForegroundService
 import com.eb19.parteb.session.hashSessionPassword
 import com.eb19.parteb.session.newPasswordSalt
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import org.json.JSONObject
 
 class LibraryRepository(
     private val context: Context,
@@ -38,6 +42,7 @@ class LibraryRepository(
     @Volatile
     private var localSessionRole = SessionRole.Musician
     private var pendingSessionSongId: String? = null
+    private var automaticLanRoomJob: Job? = null
     private var lan: LanSessionManager? = null
 
     val songCount: Flow<Int> = dao.observeSongCount()
@@ -46,6 +51,7 @@ class LibraryRepository(
     val instruments: Flow<List<InstrumentEntity>> = dao.observeInstruments()
     val selectedInstrumentId: Flow<String?> = profileStore.selectedInstrumentId
     val displayName: Flow<String> = profileStore.displayName
+    val sessionRole: Flow<SessionRole> = profileStore.sessionRole
     val importProgress: StateFlow<ImportProgress?> = _importProgress
     val session: StateFlow<SessionState?> = _session
     val localSongId: StateFlow<String?> = _localSongId
@@ -55,18 +61,41 @@ class LibraryRepository(
     init {
         scope.launch {
             val deviceId = profileStore.getOrCreateDeviceId()
+            localSessionRole = profileStore.sessionRole.first()
             val manager = LanSessionManager(
                 context = context,
                 deviceId = deviceId,
-                onState = { state -> _session.value = state?.toAppState(deviceId, localSessionRole) },
+                onState = { state, connection ->
+                    _session.value = state?.toAppState(deviceId, localSessionRole, connection)
+                    scope.launch {
+                        if (state == null) {
+                            profileStore.clearRememberedLanSession()
+                        } else {
+                            profileStore.setRememberedLanSession(state.toJson().toString())
+                        }
+                    }
+                },
                 onOpenSong = ::openSessionSongFromCommand,
                 onMissingPdfRequest = ::readPdfForLanRequest,
                 onMissingPdfReceived = ::importLanMissingPdf,
             )
             lan = manager
+            profileStore.getRememberedLanSession()
+                ?.let { runCatching { LanSessionState.fromJson(JSONObject(it)) }.getOrNull() }
+                ?.takeIf { it.sessionId == DEFAULT_LAN_ROOM_ID }
+                ?.let {
+                    manager.rememberSession(it)
+                }
             manager.startDiscovery()
             launch {
-                manager.discoveredSessions.collect { _discoveredSessions.value = it }
+                manager.discoveredSessions.collect {
+                    _discoveredSessions.value = it
+                    joinDiscoveredLanRoomIfNeeded(it)
+                }
+            }
+            startAutomaticLanRoom()
+            launch {
+                profileStore.sessionRole.collect { applySessionRole(it) }
             }
         }
     }
@@ -111,20 +140,69 @@ class LibraryRepository(
     }
 
     fun createSession(name: String, password: String, displayName: String, instrumentId: String?) {
-        localSessionRole = SessionRole.Master
-        SessionForegroundService.start(context)
         lan?.createSession(
             name = name,
             password = password,
             displayName = displayName,
             instrumentId = instrumentId,
             localSongId = _localSongId.value,
+            sessionId = DEFAULT_LAN_ROOM_ID,
         ) ?: createLocalSession(name, password, displayName, instrumentId)
     }
 
     fun joinSession(session: DiscoveredLanSession, displayName: String, instrumentId: String?) {
-        localSessionRole = SessionRole.Musician
         lan?.joinSession(session, displayName, instrumentId, _localSongId.value)
+    }
+
+    suspend fun setSessionRole(role: SessionRole) {
+        profileStore.setSessionRole(role)
+        applySessionRole(role)
+    }
+
+    private suspend fun applySessionRole(role: SessionRole) {
+        localSessionRole = role
+        _session.value = _session.value
+            ?.copy(role = role)
+            ?.withLocalParticipant { copy(isMaster = role == SessionRole.Master) }
+    }
+
+    private fun startAutomaticLanRoom() {
+        automaticLanRoomJob?.cancel()
+        automaticLanRoomJob = scope.launch {
+            val displayName = profileStore.displayName.first()
+            val instrumentId = profileStore.selectedInstrumentId.first()
+            val discovered = _discoveredSessions.value.filter { it.sessionId == DEFAULT_LAN_ROOM_ID }
+            if (_session.value == null && discovered.isNotEmpty()) {
+                joinSession(discovered.first(), displayName, instrumentId)
+                return@launch
+            }
+            kotlinx.coroutines.delay(2_500)
+            if (_session.value != null) return@launch
+            _discoveredSessions.value.firstOrNull { it.sessionId == DEFAULT_LAN_ROOM_ID }?.let {
+                joinSession(it, displayName, instrumentId)
+                return@launch
+            }
+            runCatching {
+                createSession(
+                    name = DEFAULT_LAN_ROOM_NAME,
+                    password = DEFAULT_LAN_ROOM_PASSWORD,
+                    displayName = displayName,
+                    instrumentId = instrumentId,
+                )
+            }
+        }
+    }
+
+    private fun joinDiscoveredLanRoomIfNeeded(discovered: List<DiscoveredLanSession>) {
+        val room = discovered.firstOrNull { it.sessionId == DEFAULT_LAN_ROOM_ID } ?: return
+        if (_session.value != null) return
+        scope.launch {
+            joinSession(
+                session = room,
+                displayName = profileStore.displayName.first(),
+                instrumentId = profileStore.selectedInstrumentId.first(),
+            )
+        }
     }
 
     private fun createLocalSession(name: String, password: String, displayName: String, instrumentId: String?) {
@@ -139,7 +217,8 @@ class LibraryRepository(
             passwordSalt = salt,
             currentSongId = _localSongId.value,
             playedSongIds = _localSongId.value?.let { setOf(it) } ?: emptySet(),
-            role = SessionRole.Master,
+            role = localSessionRole,
+            connection = SessionConnectionState.Coordinator,
             localUserId = userId,
             participants = listOf(
                 SessionParticipant(
@@ -147,7 +226,7 @@ class LibraryRepository(
                     displayName = displayName,
                     instrumentId = instrumentId,
                     localSongId = _localSongId.value,
-                    isMaster = true,
+                    isMaster = localSessionRole == SessionRole.Master,
                 ),
             ),
         )
@@ -158,6 +237,7 @@ class LibraryRepository(
         lan?.leaveSession()
         SessionForegroundService.stop(context)
         _session.value = null
+        startAutomaticLanRoom()
     }
 
     fun becomeMaster(password: String): Boolean {
@@ -176,6 +256,7 @@ class LibraryRepository(
     fun setSessionSong(songId: String) {
         val session = _session.value ?: return
         if (localSessionRole != SessionRole.Master) return
+        if (session.connection != SessionConnectionState.Connected && session.connection != SessionConnectionState.Coordinator) return
         val manager = lan
         pendingSessionSongId = songId
         manager?.setSessionSong(songId)
@@ -320,13 +401,22 @@ class LibraryRepository(
                     )
             }
         }.isSuccess
+
+    companion object {
+        private const val DEFAULT_LAN_ROOM_ID = "parteb-default-lan-room-v1"
+        private const val DEFAULT_LAN_ROOM_NAME = "PartEB LAN"
+        private const val DEFAULT_LAN_ROOM_PASSWORD = "parteb-default-lan-room-password-v1"
+    }
 }
 
 enum class SessionRole { Musician, Master }
 
+enum class SessionConnectionState { Connected, Coordinator, Reconnecting, Offline, Ended }
+
 data class SessionState(
     val sessionId: String = "",
     val epoch: Int = 0,
+    val revision: Long = 0,
     val name: String,
     val password: String,
     val passwordHash: String = "",
@@ -334,6 +424,7 @@ data class SessionState(
     val currentSongId: String?,
     val playedSongIds: Set<String> = emptySet(),
     val role: SessionRole,
+    val connection: SessionConnectionState = SessionConnectionState.Connected,
     val localUserId: String,
     val participants: List<SessionParticipant>,
 ) {

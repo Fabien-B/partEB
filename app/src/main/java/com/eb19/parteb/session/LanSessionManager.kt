@@ -3,6 +3,7 @@ package com.eb19.parteb.session
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import com.eb19.parteb.data.SessionConnectionState
 import com.eb19.parteb.data.SessionRole
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -30,7 +31,7 @@ import org.json.JSONObject
 class LanSessionManager(
     context: Context,
     private val deviceId: String,
-    private val onState: (LanSessionState?) -> Unit,
+    private val onState: (LanSessionState?, SessionConnectionState) -> Unit,
     private val onOpenSong: (String) -> Unit,
     private val onMissingPdfRequest: suspend (LanMissingPdfRequest) -> ByteArray?,
     private val onMissingPdfReceived: suspend (LanMissingPdfFile) -> Boolean,
@@ -48,11 +49,15 @@ class LanSessionManager(
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
     private var heartbeatJob: Job? = null
+    private var recoveryJob: Job? = null
     private var clientConnection: PeerConnection? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var isCoordinator = false
     private var sessionClosing = false
+    private var latestDisplayName = "Musician"
+    private var latestInstrumentId: String? = null
+    private var latestLocalSongId: String? = null
 
     fun startDiscovery() {
         if (discoveryListener != null) return
@@ -77,7 +82,8 @@ class LanSessionManager(
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (serviceInfo.serviceType != SERVICE_TYPE) return
-                nsd.resolveService(
+                runCatching {
+                    nsd.resolveService(
                     serviceInfo,
                     object : NsdManager.ResolveListener {
                         override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
@@ -86,6 +92,8 @@ class LanSessionManager(
                             val sessionName = resolved.attributes["sessionName"]?.decodeToString() ?: resolved.serviceName
                             val coordinatorId = resolved.attributes["coordinatorId"]?.decodeToString().orEmpty()
                             val host = resolved.host?.hostAddress ?: return
+                            val epoch = resolved.attributes["epoch"]?.decodeToString()?.toIntOrNull() ?: 0
+                            val revision = resolved.attributes["revision"]?.decodeToString()?.toLongOrNull() ?: 0L
                             synchronized(discoveredServiceIds) { discoveredServiceIds[resolved.serviceName] = sessionId }
                             val item = DiscoveredLanSession(
                                 sessionId = sessionId,
@@ -93,16 +101,24 @@ class LanSessionManager(
                                 coordinatorId = coordinatorId,
                                 host = host,
                                 port = resolved.port,
+                                epoch = epoch,
+                                revision = revision,
                             )
                             _discoveredSessions.value = (_discoveredSessions.value.filterNot { it.sessionId == sessionId } + item)
                                 .sortedBy { it.sessionName.lowercase() }
+                            handleResolvedSession(item)
                         }
                     },
-                )
+                    )
+                }
             }
         }
         discoveryListener = listener
-        nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        runCatching {
+            nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure {
+            discoveryListener = null
+        }
     }
 
     fun stopDiscovery() {
@@ -112,19 +128,32 @@ class LanSessionManager(
         _discoveredSessions.value = emptyList()
     }
 
+    fun rememberSession(rememberedState: LanSessionState) {
+        if (state != null || rememberedState.sessionId.isBlank()) return
+        sessionClosing = false
+        state = rememberedState
+        onState(rememberedState, SessionConnectionState.Offline)
+        enterReconnecting()
+    }
+
     fun createSession(
         name: String,
         password: String,
         displayName: String,
         instrumentId: String?,
         localSongId: String?,
+        sessionId: String = UUID.randomUUID().toString(),
     ) {
         leaveSession()
         sessionClosing = false
+        latestDisplayName = displayName
+        latestInstrumentId = instrumentId
+        latestLocalSongId = localSongId
         val salt = newPasswordSalt()
         state = LanSessionState(
-            sessionId = UUID.randomUUID().toString(),
+            sessionId = sessionId,
             epoch = 1,
+            revision = 1,
             sessionName = name.trim().ifBlank { "Session" },
             passwordHash = hashSessionPassword(password, salt),
             passwordSalt = salt,
@@ -136,7 +165,7 @@ class LanSessionManager(
                     displayName = displayName,
                     instrumentId = instrumentId,
                     localSongId = localSongId,
-                    role = SessionRole.Master,
+                    role = SessionRole.Musician,
                     lastSeenMs = now(),
                 ),
             ),
@@ -146,13 +175,48 @@ class LanSessionManager(
         publishState()
     }
 
-    fun joinSession(session: DiscoveredLanSession, displayName: String, instrumentId: String?, localSongId: String?) {
+    fun joinSession(
+        session: DiscoveredLanSession,
+        displayName: String,
+        instrumentId: String?,
+        localSongId: String?,
+    ) {
         leaveSession()
         sessionClosing = false
+        latestDisplayName = displayName
+        latestInstrumentId = instrumentId
+        latestLocalSongId = localSongId
+        state = LanSessionState(
+            sessionId = session.sessionId,
+            epoch = session.epoch,
+            revision = session.revision,
+            sessionName = session.sessionName,
+            passwordHash = "",
+            passwordSalt = "",
+            currentSongId = localSongId,
+            playedSongIds = localSongId?.let { setOf(it) }.orEmpty(),
+            participants = listOf(
+                LanParticipant(
+                    deviceId = deviceId,
+                    displayName = displayName,
+                    instrumentId = instrumentId,
+                    localSongId = localSongId,
+                    role = SessionRole.Musician,
+                    lastSeenMs = now(),
+                ),
+            ),
+        )
+        onState(state, SessionConnectionState.Reconnecting)
+        connectToSession(session)
+    }
+
+    private fun connectToSession(session: DiscoveredLanSession) {
+        recoveryJob?.cancel()
         scope.launch {
             val socket = runCatching { Socket(session.host, session.port) }.getOrNull()
                 ?: run {
                     removeDiscoveredSession(session.sessionId)
+                    enterReconnecting()
                     return@launch
                 }
             val connection = PeerConnection(deviceId, socket)
@@ -164,9 +228,9 @@ class LanSessionManager(
                     deviceId = deviceId,
                     requestId = newRequestId(),
                     payload = JSONObject()
-                        .put("displayName", displayName)
-                        .putNullable("instrumentId", instrumentId)
-                        .putNullable("localSongId", localSongId),
+                        .put("displayName", latestDisplayName)
+                        .putNullable("instrumentId", latestInstrumentId)
+                        .putNullable("localSongId", latestLocalSongId),
                 ),
             )
             readLoop(connection)
@@ -180,7 +244,9 @@ class LanSessionManager(
         isMaster: Boolean,
         sessionSongId: String?,
     ) {
-        val role = if (isMaster) SessionRole.Master else SessionRole.Musician
+        latestDisplayName = displayName
+        latestInstrumentId = instrumentId
+        latestLocalSongId = localSongId
         if (isCoordinator) {
             mutateState {
                 copy(
@@ -192,7 +258,6 @@ class LanSessionManager(
                                 displayName = displayName,
                                 instrumentId = instrumentId,
                                 localSongId = localSongId,
-                                role = role,
                                 lastSeenMs = now(),
                             )
                         } else {
@@ -208,8 +273,7 @@ class LanSessionManager(
                     .put("displayName", displayName)
                     .putNullable("instrumentId", instrumentId)
                     .putNullable("localSongId", localSongId)
-                    .putNullable("sessionSongId", sessionSongId)
-                    .put("role", role.name.lowercase()),
+                    .putNullable("sessionSongId", sessionSongId),
             )
         }
     }
@@ -268,8 +332,9 @@ class LanSessionManager(
         registrationListener = null
         acceptJob?.cancel()
         heartbeatJob?.cancel()
+        recoveryJob?.cancel()
         state = null
-        onState(null)
+        onState(null, SessionConnectionState.Ended)
         val connections = synchronized(clients) {
             clients.values.toList().also { clients.clear() }
         }
@@ -337,8 +402,7 @@ class LanSessionManager(
                 mutateState { copy(participants = participants.filterNot { it.deviceId == connection.deviceId }) }
             } else if (!isCoordinator && !sessionClosing && clientConnection === connection) {
                 clientConnection = null
-                state = null
-                onState(null)
+                enterReconnecting()
             }
             connection.close()
         }
@@ -361,8 +425,19 @@ class LanSessionManager(
             "pdf.file" -> handleMissingPdfFile(message.payload)
             "session.ended" -> leaveSession()
             "ping" -> connection.send(reply("pong", message.requestId, JSONObject().put("timeMs", now())))
-            "pong" -> Unit
+            "pong" -> handlePong(message.deviceId)
         }
+    }
+
+    private fun handlePong(remoteDeviceId: String) {
+        if (!isCoordinator || remoteDeviceId.isBlank()) return
+        val current = state ?: return
+        state = current.copy(
+            participants = current.participants.map {
+                if (it.deviceId == remoteDeviceId) it.copy(lastSeenMs = now()) else it
+            },
+        )
+        publishState()
     }
 
     private fun handleJoin(connection: PeerConnection, message: LanMessage) {
@@ -388,24 +463,18 @@ class LanSessionManager(
     }
 
     private fun handleParticipantUpdate(message: LanMessage) {
-        val role = if (message.payload.optString("role") == "master") {
-            SessionRole.Master
-        } else {
-            SessionRole.Musician
-        }
         val localSongId = message.payload.optNullableString("localSongId")
         val sessionSongId = message.payload.optNullableString("sessionSongId")
         mutateState {
             copy(
-                currentSongId = if (role == SessionRole.Master && sessionSongId != null) sessionSongId else currentSongId,
-                playedSongIds = if (role == SessionRole.Master && sessionSongId != null) playedSongIds + sessionSongId else playedSongIds,
+                currentSongId = sessionSongId ?: currentSongId,
+                playedSongIds = sessionSongId?.let { playedSongIds + it } ?: playedSongIds,
                 participants = participants.map {
                     if (it.deviceId == message.deviceId) {
                         it.copy(
                             displayName = message.payload.optString("displayName", it.displayName),
                             instrumentId = message.payload.optNullableString("instrumentId"),
                             localSongId = localSongId,
-                            role = role,
                             lastSeenMs = now(),
                         )
                     } else {
@@ -414,7 +483,7 @@ class LanSessionManager(
                 },
             )
         }
-        if (role == SessionRole.Master && sessionSongId != null) {
+        if (sessionSongId != null) {
             broadcast("command.open_song", JSONObject().put("songId", sessionSongId).put("sourceDeviceId", message.deviceId))
             onOpenSong(sessionSongId)
         }
@@ -504,14 +573,80 @@ class LanSessionManager(
         publishState(broadcastToClients = false)
     }
 
+    private fun handleResolvedSession(session: DiscoveredLanSession) {
+        val current = state ?: return
+        if (session.sessionId != current.sessionId || session.coordinatorId == deviceId) return
+        if (isCoordinator) {
+            val remoteWins = session.epoch > current.epoch ||
+                (session.epoch == current.epoch && session.revision > current.revision) ||
+                (session.epoch == current.epoch && session.revision == current.revision && session.coordinatorId < deviceId)
+            if (!remoteWins) return
+            stopCoordinatorNetwork()
+            enterReconnecting(scheduleElection = false)
+            connectToSession(session)
+            return
+        }
+        if (clientConnection == null && !sessionClosing) {
+            connectToSession(session)
+        }
+    }
+
+    private fun enterReconnecting(scheduleElection: Boolean = true) {
+        val current = state ?: return
+        onState(current, SessionConnectionState.Reconnecting)
+        startDiscovery()
+        if (!scheduleElection) return
+        recoveryJob?.cancel()
+        recoveryJob = scope.launch {
+            delay(4_000)
+            if (sessionClosing || isCoordinator || clientConnection != null || state == null) return@launch
+            becomeCoordinatorFromRememberedState()
+        }
+    }
+
+    private fun becomeCoordinatorFromRememberedState() {
+        val current = state ?: return
+        clientConnection?.close()
+        clientConnection = null
+        isCoordinator = true
+        state = current.copy(
+            epoch = current.epoch + 1,
+            revision = current.revision + 1,
+            participants = current.participants.filterNot { it.deviceId == deviceId } + LanParticipant(
+                deviceId = deviceId,
+                displayName = latestDisplayName,
+                instrumentId = latestInstrumentId,
+                localSongId = latestLocalSongId,
+                role = SessionRole.Musician,
+                lastSeenMs = now(),
+            ),
+        )
+        startServer()
+        publishState()
+    }
+
+    private fun stopCoordinatorNetwork() {
+        registrationListener?.let { runCatching { nsd.unregisterService(it) } }
+        registrationListener = null
+        acceptJob?.cancel()
+        heartbeatJob?.cancel()
+        val connections = synchronized(clients) {
+            clients.values.toList().also { clients.clear() }
+        }
+        connections.forEach { it.close() }
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        isCoordinator = false
+    }
+
     private fun mutateState(block: LanSessionState.() -> LanSessionState) {
-        state = state?.block()
+        state = state?.block()?.let { it.copy(revision = it.revision + 1) }
         publishState()
     }
 
     private fun publishState(broadcastToClients: Boolean = true) {
         val current = state ?: return
-        onState(current)
+        onState(current, if (isCoordinator) SessionConnectionState.Coordinator else SessionConnectionState.Connected)
         if (isCoordinator && broadcastToClients) {
             broadcast("state.full", JSONObject().put("state", current.toJson()))
         }
@@ -553,6 +688,8 @@ class LanSessionManager(
             setAttribute("sessionId", state.sessionId)
             setAttribute("sessionName", state.sessionName)
             setAttribute("coordinatorId", deviceId)
+            setAttribute("epoch", state.epoch.toString())
+            setAttribute("revision", state.revision.toString())
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
@@ -561,7 +698,11 @@ class LanSessionManager(
             override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
         }
         registrationListener = listener
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        runCatching {
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure {
+            registrationListener = null
+        }
     }
 
     private fun now(): Long = System.currentTimeMillis()

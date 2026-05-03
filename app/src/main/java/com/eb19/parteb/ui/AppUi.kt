@@ -132,6 +132,7 @@ import com.eb19.parteb.data.ImportSummary
 import com.eb19.parteb.data.InstrumentEntity
 import com.eb19.parteb.data.LibraryRepository
 import com.eb19.parteb.data.PartWithInstrument
+import com.eb19.parteb.data.SessionConnectionState
 import com.eb19.parteb.data.SessionRole
 import com.eb19.parteb.data.SongListItem
 import com.eb19.parteb.domain.displayVoice
@@ -145,7 +146,6 @@ private object Routes {
     const val Instrument = "instrument"
     const val Library = "library"
     const val Missing = "missing-parts"
-    const val CreateSession = "create-session"
     const val Session = "session"
     const val Settings = "settings"
     const val Song = "song/{songId}"
@@ -257,19 +257,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         openPart = ::openPart,
                         openMissing = { nav.navigate(Routes.Missing) },
                         syncToSessionSong = ::syncToSessionSong,
-                        openSession = { nav.navigate(if (session == null) Routes.CreateSession else Routes.Session) },
                         openSettings = { nav.navigate(Routes.Settings) },
-                    )
-                }
-                composable(Routes.CreateSession) {
-                    CreateSessionScreen(
-                        repository = repository,
-                        goBack = { nav.popBackStack() },
-                        onCreated = {
-                            nav.navigate(Routes.Session) {
-                                popUpTo(Routes.CreateSession) { inclusive = true }
-                            }
-                        },
                     )
                 }
                 composable(Routes.Session) {
@@ -447,7 +435,6 @@ private fun LibraryScreen(
     openPart: (String) -> Unit,
     openMissing: () -> Unit,
     syncToSessionSong: () -> Unit,
-    openSession: () -> Unit,
     openSettings: () -> Unit,
 ) {
     val books by repository.books.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -545,14 +532,6 @@ private fun LibraryScreen(
                     )
                 }
                 NavigationDrawerItem(
-                    label = { Text(if (session == null) "Join session" else "Session") },
-                    selected = false,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        openSession()
-                    },
-                )
-                NavigationDrawerItem(
                     label = { Text("Missing parts") },
                     selected = false,
                     onClick = {
@@ -568,29 +547,6 @@ private fun LibraryScreen(
                         openSettings()
                     },
                 )
-                session?.let {
-                    val totalUsers = it.participants.size
-                    val syncedUsers = if (it.currentSongId == null) {
-                        0
-                    } else {
-                        it.participants.count { participant -> participant.localSongId == it.currentSongId }
-                    }
-                    HorizontalDivider()
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(it.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Song: ${songTitle(allSongs, it.currentSongId) ?: "-"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            "Users: $syncedUsers/$totalUsers",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
             }
         },
     ) {
@@ -1085,86 +1041,6 @@ private fun SessionSongFab(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CreateSessionScreen(
-    repository: LibraryRepository,
-    goBack: () -> Unit,
-    onCreated: () -> Unit,
-) {
-    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
-    val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
-    val discoveredSessions by repository.discoveredSessions.collectAsStateWithLifecycle()
-    var sessionName by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Join session") },
-                navigationIcon = {
-                    IconButton(onClick = goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            Modifier
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Visible LAN sessions", style = MaterialTheme.typography.titleMedium)
-            if (discoveredSessions.isEmpty()) {
-                Text("No sessions found", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                discoveredSessions.forEach { session ->
-                    ListRow(
-                        title = session.sessionName,
-                        subtitle = "${session.host}:${session.port}",
-                        onClick = {
-                            repository.joinSession(session, displayName, selectedInstrumentId)
-                            onCreated()
-                        },
-                    )
-                }
-            }
-            HorizontalDivider()
-            Text("Create session", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = sessionName,
-                onValueChange = { sessionName = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Session name") },
-                singleLine = true,
-            )
-            PasswordField(
-                value = password,
-                onValueChange = { password = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Master password") },
-            )
-            Button(
-                enabled = sessionName.isNotBlank() && password.isNotBlank(),
-                onClick = {
-                    repository.createSession(
-                        name = sessionName,
-                        password = password,
-                        displayName = displayName,
-                        instrumentId = selectedInstrumentId,
-                    )
-                    onCreated()
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Create")
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 private fun SessionScreen(
     repository: LibraryRepository,
     goBack: () -> Unit,
@@ -1225,10 +1101,22 @@ private fun SessionScreen(
                             }
                         }
                         Text("Role: ${if (activeSession.role == SessionRole.Master) "Master" else "Musician"}")
+                        Text(
+                            "Connection: ${when (activeSession.connection) {
+                                SessionConnectionState.Coordinator -> "Connected as coordinator"
+                                SessionConnectionState.Connected -> "Connected"
+                                SessionConnectionState.Reconnecting -> "Reconnecting"
+                                SessionConnectionState.Offline -> "Offline"
+                                SessionConnectionState.Ended -> "Ended"
+                            }}",
+                        )
                         Text("Session song: ${currentSongTitle ?: "-"}")
+                        val isLive = activeSession.connection == SessionConnectionState.Connected ||
+                            activeSession.connection == SessionConnectionState.Coordinator
                         if (activeSession.role == SessionRole.Master) {
                             OutlinedButton(
                                 onClick = { passwordDialogOpen = true },
+                                enabled = isLive,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text("Change master password")
@@ -1254,7 +1142,7 @@ private fun SessionScreen(
                                 isError = passwordError,
                             )
                             Button(
-                                enabled = password.isNotBlank(),
+                                enabled = password.isNotBlank() && isLive,
                                 onClick = {
                                     passwordError = !repository.becomeMaster(password)
                                     if (!passwordError) password = ""
@@ -1746,6 +1634,7 @@ private fun SettingsScreen(
 ) {
     val metadata by repository.metadata.collectAsStateWithLifecycle(initialValue = null)
     val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val sessionRole by repository.sessionRole.collectAsStateWithLifecycle(initialValue = SessionRole.Musician)
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val selectedInstrument = instruments.firstOrNull { it.id == selectedId }
@@ -1803,6 +1692,23 @@ private fun SettingsScreen(
                 onClick = { scope.launch { repository.setDisplayName(editableDisplayName) } },
             ) {
                 Text("Save display name")
+            }
+            Text("Role", style = MaterialTheme.typography.titleMedium)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = sessionRole == SessionRole.Musician,
+                    onClick = { scope.launch { repository.setSessionRole(SessionRole.Musician) } },
+                    label = { Text("Musician") },
+                )
+                FilterChip(
+                    selected = sessionRole == SessionRole.Master,
+                    onClick = { scope.launch { repository.setSessionRole(SessionRole.Master) } },
+                    label = { Text("Master") },
+                )
             }
             HorizontalDivider()
             Text("Selected instrument", style = MaterialTheme.typography.titleMedium)
@@ -2041,6 +1947,8 @@ private fun PdfViewerScreen(
             ) {
                 if (
                     session?.role == SessionRole.Master &&
+                    (session?.connection == SessionConnectionState.Connected ||
+                        session?.connection == SessionConnectionState.Coordinator) &&
                     songId != null &&
                     songId != session?.currentSongId
                 ) {
