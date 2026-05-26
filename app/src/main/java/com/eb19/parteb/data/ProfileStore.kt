@@ -23,7 +23,7 @@ class ProfileStore(private val context: Context) {
     val selectedInstrumentId: Flow<String?> =
         context.profileDataStore.data.map { it[selectedInstrumentKey] }
     val displayName: Flow<String> =
-        context.profileDataStore.data.map { it[displayNameKey]?.takeIf(String::isNotBlank) ?: "Musician" }
+        context.profileDataStore.data.map { it[displayNameKey]?.takeIf(String::isNotBlank) ?: "Musicien" }
     val sessionRole: Flow<SessionRole> =
         context.profileDataStore.data.map {
             if (it[sessionRoleKey] == SessionRole.Master.name.lowercase()) SessionRole.Master else SessionRole.Musician
@@ -36,7 +36,7 @@ class ProfileStore(private val context: Context) {
     }
 
     suspend fun setDisplayName(name: String) {
-        context.profileDataStore.edit { it[displayNameKey] = name.trim().ifBlank { "Musician" } }
+        context.profileDataStore.edit { it[displayNameKey] = name.trim().ifBlank { "Musicien" } }
     }
 
     suspend fun setSessionRole(role: SessionRole) {

@@ -256,7 +256,7 @@ class LibraryRepository(
         _session.value = session.copy(role = SessionRole.Master).withLocalParticipant { copy(isMaster = true) }
         val localParticipant = session.participants.firstOrNull { it.id == session.localUserId }
         lan?.updateParticipant(
-            displayName = localParticipant?.displayName ?: "Musician",
+            displayName = localParticipant?.displayName ?: "Musicien",
             instrumentId = localParticipant?.instrumentId,
             localSongId = _localSongId.value,
             isMaster = true,

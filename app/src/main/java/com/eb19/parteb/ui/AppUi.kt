@@ -164,7 +164,7 @@ fun PartEbApp(repository: LibraryRepository) {
     val snackbar = remember { SnackbarHostState() }
     val importProgress by repository.importProgress.collectAsStateWithLifecycle(initialValue = null)
     val session by repository.session.collectAsStateWithLifecycle()
-    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musicien")
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     var libraryTab by rememberSaveable { mutableIntStateOf(0) }
     var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -371,7 +371,7 @@ private fun ImportScreen(
                         snackbar.showSnackbar(importMessage(it))
                         onImported()
                     }
-                    .onFailure { snackbar.showSnackbar(it.message ?: "Import failed") }
+                    .onFailure { snackbar.showSnackbar(it.message ?: "Échec de l’import") }
                 busy = false
             }
         }
@@ -384,15 +384,15 @@ private fun ImportScreen(
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("Import library", style = MaterialTheme.typography.headlineMedium)
+            Text("Importer la bibliothèque", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
-            Text("Choose a ZIP containing manifest.json and pdfs/*.pdf.")
+            Text("Choisissez un ZIP contenant manifest.json et pdfs/*.pdf.")
             Spacer(Modifier.height(24.dp))
             Button(
                 enabled = !busy,
                 onClick = { launcher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
             ) {
-                Text(if (busy) "Importing..." else "Choose ZIP")
+                Text(if (busy) "Import en cours..." else "Choisir un ZIP")
             }
         }
     }
@@ -402,12 +402,12 @@ private fun ImportScreen(
 @Composable
 private fun ProfileSetupScreen(repository: LibraryRepository, onComplete: () -> Unit) {
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
-    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musicien")
     val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     var name by rememberSaveable(displayName) { mutableStateOf(displayName) }
     var instrumentId by rememberSaveable(selectedInstrumentId) { mutableStateOf(selectedInstrumentId) }
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = { TopAppBar(title = { Text("Musician profile") }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Profil musicien") }) }) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -417,7 +417,7 @@ private fun ProfileSetupScreen(repository: LibraryRepository, onComplete: () -> 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "Musician name",
+                "Nom du musicien",
                 modifier = Modifier.padding(horizontal = 16.dp),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -428,7 +428,7 @@ private fun ProfileSetupScreen(repository: LibraryRepository, onComplete: () -> 
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                label = { Text("Display name") },
+                label = { Text("Nom affiché") },
                 singleLine = true,
             )
             Text(
@@ -441,7 +441,7 @@ private fun ProfileSetupScreen(repository: LibraryRepository, onComplete: () -> 
                 val selected = instrument.id == instrumentId
                 ListRow(
                     title = instrument.name,
-                    subtitle = "Use this part by default",
+                    subtitle = "Utiliser cette partie par défaut",
                     selected = selected,
                     onClick = { instrumentId = instrument.id },
                     trailing = {
@@ -465,7 +465,7 @@ private fun ProfileSetupScreen(repository: LibraryRepository, onComplete: () -> 
                     }
                 },
             ) {
-                Text("Continue")
+                Text("Continuer")
             }
         }
     }
@@ -591,7 +591,7 @@ private fun LibraryScreen(
                     )
                 }
                 NavigationDrawerItem(
-                    label = { Text("Missing parts") },
+                    label = { Text("Parties manquantes") },
                     selected = false,
                     onClick = {
                         scope.launch { drawerState.close() }
@@ -599,7 +599,7 @@ private fun LibraryScreen(
                     },
                 )
                 NavigationDrawerItem(
-                    label = { Text("Settings") },
+                    label = { Text("Réglages") },
                     selected = false,
                     onClick = {
                         scope.launch { drawerState.close() }
@@ -610,7 +610,7 @@ private fun LibraryScreen(
                 session?.let { activeSession ->
                     HorizontalDivider()
                     Text(
-                        "Connected users",
+                        "Utilisateurs connectés",
                         modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -638,14 +638,14 @@ private fun LibraryScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    if (isMe) "${participant.displayName} (me)" else participant.displayName,
+                                    if (isMe) "${participant.displayName} (moi)" else participant.displayName,
                                     style = MaterialTheme.typography.bodyMedium,
                                     textDecoration = textDecoration,
                                 )
                                 Text(
                                     listOfNotNull(
-                                        if (participant.isMaster) "Master" else "Musician",
-                                        "seen ${formatElapsed(unseenMs)} ago",
+                                        if (participant.isMaster) "Chef" else "Musicien",
+                                        "vu il y a ${formatElapsed(unseenMs)}",
                                     ).joinToString(" - "),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -655,7 +655,7 @@ private fun LibraryScreen(
                             if (receivedSessionSong) {
                                 Icon(
                                     Icons.Filled.Check,
-                                    contentDescription = "Received session song",
+                                    contentDescription = "Morceau de session reçu",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
@@ -669,7 +669,7 @@ private fun LibraryScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 28.dp, vertical = 8.dp),
                         ) {
-                            Text("Reset played checkmarks")
+                            Text("Réinitialiser les morceaux joués")
                         }
                     }
                 }
@@ -692,7 +692,7 @@ private fun LibraryScreen(
                         FloatingActionButton(onClick = { bookEditMode = false }) {
                             Icon(
                                 imageVector = Icons.Filled.Check,
-                                contentDescription = "Validate changes",
+                                contentDescription = "Valider les modifications",
                             )
                         }
                     }
@@ -723,8 +723,8 @@ private fun LibraryScreen(
                         selectedTabIndex = tab,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = { Text("Books") })
-                        Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Songs") })
+                        Tab(selected = tab == 0, onClick = { onTabChange(0) }, text = { Text("Carnets") })
+                        Tab(selected = tab == 1, onClick = { onTabChange(1) }, text = { Text("Morceaux") })
                     }
                 }
                 if (tab == 0) {
@@ -745,14 +745,14 @@ private fun LibraryScreen(
                         if (selectedBook != null) {
                             Box {
                                 IconButton(onClick = { bookFabMenuOpen = true }) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = "Book actions")
+                                    Icon(Icons.Filled.MoreVert, contentDescription = "Actions du carnet")
                                 }
                                 DropdownMenu(
                                     expanded = bookFabMenuOpen,
                                     onDismissRequest = { bookFabMenuOpen = false },
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Create book") },
+                                        text = { Text("Créer un carnet") },
                                         leadingIcon = {
                                             Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = null)
                                         },
@@ -763,7 +763,7 @@ private fun LibraryScreen(
                                     )
                                     if (!viewOriginalBook && !bookEditMode) {
                                         DropdownMenuItem(
-                                            text = { Text("Edit book") },
+                                            text = { Text("Modifier le carnet") },
                                             leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
                                             onClick = {
                                                 bookFabMenuOpen = false
@@ -773,7 +773,7 @@ private fun LibraryScreen(
                                     }
                                     if (selectedBook.isProtected) {
                                         DropdownMenuItem(
-                                            text = { Text(if (viewOriginalBook) "View edited" else "View original") },
+                                            text = { Text(if (viewOriginalBook) "Voir la version modifiée" else "Voir l’original") },
                                             leadingIcon = { Icon(Icons.Filled.Restore, contentDescription = null) },
                                             enabled = bookHasChanges,
                                             onClick = {
@@ -782,7 +782,7 @@ private fun LibraryScreen(
                                             },
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Revert") },
+                                            text = { Text("Rétablir") },
                                             leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                                             enabled = !viewOriginalBook && bookHasChanges,
                                             onClick = {
@@ -793,7 +793,7 @@ private fun LibraryScreen(
                                     }
                                     HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Remove book") },
+                                        text = { Text("Supprimer le carnet") },
                                         leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                                         onClick = {
                                             bookFabMenuOpen = false
@@ -812,12 +812,12 @@ private fun LibraryScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(12.dp),
-                        label = { Text("Song title") },
+                        label = { Text("Titre du morceau") },
                         singleLine = true,
                         trailingIcon = {
                             if (query.isNotEmpty()) {
                                 IconButton(onClick = { onQueryChange("") }) {
-                                    Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                                    Icon(Icons.Filled.Clear, contentDescription = "Effacer la recherche")
                                 }
                             }
                         },
@@ -833,7 +833,7 @@ private fun LibraryScreen(
                         ) {
                             Icon(Icons.Filled.Add, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
-                            Text("Add songs")
+                            Text("Ajouter des morceaux")
                         }
                         LazyColumn(Modifier.fillMaxSize()) {
                             itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
@@ -913,9 +913,9 @@ private fun LibraryScreen(
     }
     if (confirmProtectedAdd && selectedBook != null) {
         ConfirmDialog(
-            title = "Edit protected book?",
-            text = "This book came from an imported ZIP. Your changes will be kept separately and you can revert to the original later.",
-            confirmText = "Edit",
+            title = "Modifier un carnet protégé ?",
+            text = "Ce carnet vient d’un ZIP importé. Vos modifications seront conservées séparément et vous pourrez revenir à l’original plus tard.",
+            confirmText = "Modifier",
             onDismiss = { confirmProtectedAdd = false },
             onConfirm = {
                 confirmProtectedAdd = false
@@ -926,9 +926,9 @@ private fun LibraryScreen(
     }
     if (confirmRevertBook && selectedBook != null) {
         ConfirmDialog(
-            title = "Revert book?",
-            text = "This will replace your changes to ${selectedBook.name} with the original imported song list.",
-            confirmText = "Revert",
+            title = "Rétablir le carnet ?",
+            text = "Cela remplacera vos modifications de ${selectedBook.name} par la liste de morceaux importée à l’origine.",
+            confirmText = "Rétablir",
             onDismiss = { confirmRevertBook = false },
             onConfirm = {
                 scope.launch {
@@ -941,9 +941,9 @@ private fun LibraryScreen(
     }
     if (confirmRemoveBook && selectedBook != null) {
         ConfirmDialog(
-            title = "Remove book?",
-            text = "This will remove ${selectedBook.name} from your library. Songs and parts will stay installed.",
-            confirmText = "Remove",
+            title = "Supprimer le carnet ?",
+            text = "Cela supprimera ${selectedBook.name} de votre bibliothèque. Les morceaux et les parties resteront installés.",
+            confirmText = "Supprimer",
             onDismiss = { confirmRemoveBook = false },
             onConfirm = {
                 scope.launch {
@@ -990,12 +990,12 @@ private fun CreateBookDialog(
     var name by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create book") },
+        title = { Text("Créer un carnet") },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Book name") },
+                label = { Text("Nom du carnet") },
                 singleLine = true,
             )
         },
@@ -1004,11 +1004,11 @@ private fun CreateBookDialog(
                 enabled = name.isNotBlank(),
                 onClick = { onCreate(name) },
             ) {
-                Text("Create")
+                Text("Créer")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
 }
@@ -1032,18 +1032,18 @@ private fun AddSongToBookDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add songs") },
+        title = { Text("Ajouter des morceaux") },
         text = {
             Column {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Song title") },
+                    label = { Text("Titre du morceau") },
                     singleLine = true,
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Filled.Clear, contentDescription = "Clear search")
+                                Icon(Icons.Filled.Clear, contentDescription = "Effacer la recherche")
                             }
                         }
                     },
@@ -1085,11 +1085,11 @@ private fun AddSongToBookDialog(
                 enabled = selectedSongIds.isNotEmpty(),
                 onClick = { onAdd(songs.map { it.id }.filter { it in selectedSongIds }) },
             ) {
-                Text("Add")
+                Text("Ajouter")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
 }
@@ -1110,7 +1110,7 @@ private fun ConfirmDialog(
             TextButton(onClick = onConfirm) { Text(confirmText) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
 }
@@ -1135,7 +1135,7 @@ private fun SessionSongFab(
             shadowElevation = 6.dp,
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Check, contentDescription = "Viewing session song")
+                Icon(Icons.Filled.Check, contentDescription = "Morceau de session affiché")
             }
         }
         return
@@ -1147,7 +1147,7 @@ private fun SessionSongFab(
         ) {
             Icon(
                 imageVector = Icons.Filled.Sync,
-                contentDescription = "Sync with session song",
+                contentDescription = "Synchroniser avec le morceau de session",
             )
         }
         return
@@ -1160,7 +1160,7 @@ private fun SessionSongFab(
     ) {
         Icon(
             imageVector = if (isCurrentSong && showCheckWhenCurrent) Icons.Filled.Check else Icons.Filled.Sync,
-            contentDescription = if (isCurrentSong) "Open session song part" else "Sync with session song",
+            contentDescription = if (isCurrentSong) "Ouvrir la partie du morceau de session" else "Synchroniser avec le morceau de session",
         )
     }
 }
@@ -1187,7 +1187,7 @@ private fun SessionScreen(
                 title = { Text("Session") },
                 navigationIcon = {
                     IconButton(onClick = goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
                     }
                 },
             )
@@ -1200,7 +1200,7 @@ private fun SessionScreen(
                     .fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("Not connected to a session")
+                Text("Non connecté à une session")
             }
         } else {
             LazyColumn(
@@ -1222,21 +1222,21 @@ private fun SessionScreen(
                             )
                             if (activeSession.role == SessionRole.Master) {
                                 IconButton(onClick = { nameDialogOpen = true }) {
-                                    Icon(Icons.Filled.Edit, contentDescription = "Edit session name")
+                                    Icon(Icons.Filled.Edit, contentDescription = "Modifier le nom de la session")
                                 }
                             }
                         }
-                        Text("Role: ${if (activeSession.role == SessionRole.Master) "Master" else "Musician"}")
+                        Text("Rôle : ${if (activeSession.role == SessionRole.Master) "Chef" else "Musicien"}")
                         Text(
-                            "Connection: ${when (activeSession.connection) {
-                                SessionConnectionState.Coordinator -> "Connected as coordinator"
-                                SessionConnectionState.Connected -> "Connected"
-                                SessionConnectionState.Reconnecting -> "Reconnecting"
-                                SessionConnectionState.Offline -> "Offline"
-                                SessionConnectionState.Ended -> "Ended"
+                            "Connexion : ${when (activeSession.connection) {
+                                SessionConnectionState.Coordinator -> "Connecté comme coordinateur"
+                                SessionConnectionState.Connected -> "Connecté"
+                                SessionConnectionState.Reconnecting -> "Reconnexion"
+                                SessionConnectionState.Offline -> "Hors ligne"
+                                SessionConnectionState.Ended -> "Terminée"
                             }}",
                         )
-                        Text("Session song: ${currentSongTitle ?: "-"}")
+                        Text("Morceau de session : ${currentSongTitle ?: "-"}")
                         val isLive = activeSession.connection == SessionConnectionState.Connected ||
                             activeSession.connection == SessionConnectionState.Coordinator
                         if (activeSession.role == SessionRole.Master) {
@@ -1245,14 +1245,14 @@ private fun SessionScreen(
                                 enabled = isLive,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Change master password")
+                                Text("Changer le mot de passe chef")
                             }
                             OutlinedButton(
                                 onClick = { repository.resetPlayedSongs() },
                                 enabled = isLive && activeSession.playedSongIds.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Reset played checkmarks")
+                                Text("Réinitialiser les morceaux joués")
                             }
                             OutlinedButton(
                                 onClick = {
@@ -1261,7 +1261,7 @@ private fun SessionScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("End session")
+                                Text("Terminer la session")
                             }
                         } else {
                             PasswordField(
@@ -1271,7 +1271,7 @@ private fun SessionScreen(
                                     passwordError = false
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Master password") },
+                                label = { Text("Mot de passe chef") },
                                 isError = passwordError,
                             )
                             Button(
@@ -1282,10 +1282,10 @@ private fun SessionScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Become master")
+                                Text("Devenir chef")
                             }
                             if (passwordError) {
-                                Text("Wrong password", color = MaterialTheme.colorScheme.error)
+                                Text("Mot de passe incorrect", color = MaterialTheme.colorScheme.error)
                             }
                         }
                         if (activeSession.role != SessionRole.Master) {
@@ -1296,23 +1296,23 @@ private fun SessionScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Leave session")
+                                Text("Quitter la session")
                             }
                         }
                     }
                 }
-                item { SectionTitle("Connected users") }
+                item { SectionTitle("Utilisateurs connectés") }
                 items(activeSession.participants) { participant ->
                     val status = when {
-                        activeSession.currentSongId == null -> "No session song"
-                        participant.localSongId == activeSession.currentSongId -> "In sync"
-                        else -> "Out of sync"
+                        activeSession.currentSongId == null -> "Aucun morceau de session"
+                        participant.localSongId == activeSession.currentSongId -> "Synchronisé"
+                        else -> "Non synchronisé"
                     }
                     ListRow(
                         title = "${participant.displayName}${if (participant.isMaster) " - Master" else ""}",
                         subtitle = listOf(
-                            instrumentName(instruments, participant.instrumentId) ?: "No instrument",
-                            songTitle(songs, participant.localSongId) ?: "No local song",
+                            instrumentName(instruments, participant.instrumentId) ?: "Aucun instrument",
+                            songTitle(songs, participant.localSongId) ?: "Aucun morceau local",
                             status,
                         ).joinToString(" - "),
                         onClick = {},
@@ -1352,12 +1352,12 @@ private fun EditSessionNameDialog(
     var name by rememberSaveable(initialName) { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Session name") },
+        title = { Text("Nom de la session") },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Session name") },
+                label = { Text("Nom de la session") },
                 singleLine = true,
             )
         },
@@ -1366,11 +1366,11 @@ private fun EditSessionNameDialog(
                 enabled = name.isNotBlank(),
                 onClick = { onSave(name) },
             ) {
-                Text("Save")
+                Text("Enregistrer")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
 }
@@ -1383,12 +1383,12 @@ private fun ChangeSessionPasswordDialog(
     var password by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Master password") },
+        title = { Text("Mot de passe chef") },
         text = {
             PasswordField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("New password") },
+                label = { Text("Nouveau mot de passe") },
             )
         },
         confirmButton = {
@@ -1396,11 +1396,11 @@ private fun ChangeSessionPasswordDialog(
                 enabled = password.isNotBlank(),
                 onClick = { onSave(password) },
             ) {
-                Text("Save")
+                Text("Enregistrer")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
 }
@@ -1450,11 +1450,11 @@ private fun SongRow(
         selectedInstrumentId == null -> "No instrument selected"
         selectedParts.isEmpty() -> "No part for selected instrument"
         selectedParts.any { it.isAvailable } -> null
-        else -> "Unavailable"
+        else -> "Indisponible"
     }
     val subtitle = listOfNotNull(
         status,
-        if (selectedParts.any { it.hasOverride }) "Personal version" else null,
+        if (selectedParts.any { it.hasOverride }) "Version personnelle" else null,
     ).joinToString(" - ")
     ListRow(
         title = listOfNotNull(song.bookNo?.toString(), song.title).joinToString("  "),
@@ -1464,7 +1464,7 @@ private fun SongRow(
         },
         trailing = {
             if (isPlayed) {
-                Icon(Icons.Filled.Check, contentDescription = "Played")
+                Icon(Icons.Filled.Check, contentDescription = "Joué")
             }
         },
     )
@@ -1498,13 +1498,13 @@ private fun EditableSongRow(
                 )
             }
             IconButton(enabled = canMoveUp, onClick = onMoveUp) {
-                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Monter")
             }
             IconButton(enabled = canMoveDown, onClick = onMoveDown) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down")
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Descendre")
             }
             IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Delete, contentDescription = "Remove song")
+                Icon(Icons.Filled.Delete, contentDescription = "Retirer le morceau")
             }
         }
     }
@@ -1532,14 +1532,14 @@ private fun SongScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(song?.title ?: "Song") },
-                navigationIcon = { TextButton(onClick = goBack) { Text("Back") } },
+                title = { Text(song?.title ?: "Morceau") },
+                navigationIcon = { TextButton(onClick = goBack) { Text("Retour") } },
                 actions = {
                     TextButton(
                         enabled = song != null,
                         onClick = { song?.let { reportSongIssue(context, it.title) } },
                     ) {
-                        Text("Report")
+                        Text("Signaler")
                     }
                 },
             )
@@ -1555,7 +1555,7 @@ private fun SongScreen(
         LazyColumn(Modifier.padding(padding)) {
             val recommended = parts.filter { it.instrumentId == selectedInstrumentId }
             if (recommended.isNotEmpty()) {
-                item { SectionTitle("Selected instrument") }
+                item { SectionTitle("Instrument sélectionné") }
                 items(recommended) { part -> PartRow(part, openPart) }
             }
             grouped.forEach { (instrument, itemsForInstrument) ->
@@ -1573,8 +1573,8 @@ private fun PartRow(
     selected: Boolean = false,
 ) {
     val subtitle = listOfNotNull(
-        if (part.isAvailable) null else "Unavailable",
-        if (part.hasOverride) "Personal version" else null,
+        if (part.isAvailable) null else "Indisponible",
+        if (part.hasOverride) "Version personnelle" else null,
     ).joinToString(" - ")
     ListRow(
         title = "${part.instrumentName} - ${displayVoice(part.voice)}",
@@ -1602,24 +1602,24 @@ private fun MissingPartsScreen(
     val scope = rememberCoroutineScope()
     fun requestMissingPdf(part: PartWithInstrument) {
         repository.requestMissingPdf(part)
-        scope.launch { snackbar.showSnackbar("PDF requested") }
+        scope.launch { snackbar.showSnackbar("PDF demandé") }
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
                 runCatching { repository.importMissingPdfs(uri) }
                     .onSuccess { snackbar.showSnackbar(importMessage(it)) }
-                    .onFailure { snackbar.showSnackbar(it.message ?: "Import failed") }
+                    .onFailure { snackbar.showSnackbar(it.message ?: "Échec de l’import") }
             }
         }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Missing parts") },
+                title = { Text("Parties manquantes") },
                 navigationIcon = {
                     IconButton(onClick = goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
                     }
                 },
                 actions = {
@@ -1627,14 +1627,14 @@ private fun MissingPartsScreen(
                         IconButton(
                             onClick = {
                                 parts.forEach { repository.requestMissingPdf(it) }
-                                scope.launch { snackbar.showSnackbar("PDFs requested") }
+                                scope.launch { snackbar.showSnackbar("PDF demandés") }
                             },
                         ) {
-                            Icon(Icons.Filled.Sync, contentDescription = "Request from session")
+                            Icon(Icons.Filled.Sync, contentDescription = "Demander à la session")
                         }
                     }
                     IconButton(onClick = { launcher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = "Import")
+                        Icon(Icons.Filled.FileDownload, contentDescription = "Importer")
                     }
                 },
             )
@@ -1650,14 +1650,14 @@ private fun MissingPartsScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Instrument", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        selectedFilterInstrument?.name ?: "All instruments",
+                        selectedFilterInstrument?.name ?: "Tous les instruments",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 OutlinedButton(onClick = { filterDialogOpen = true }) {
                     Icon(Icons.Filled.FilterList, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Filter")
+                    Text("Filtrer")
                 }
             }
             if (parts.isEmpty()) {
@@ -1668,7 +1668,7 @@ private fun MissingPartsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("No missing parts", style = MaterialTheme.typography.headlineSmall)
+                        Text("Aucune partie manquante", style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (selectedFilterInstrument == null) {
@@ -1693,7 +1693,7 @@ private fun MissingPartsScreen(
                                     onClick = { requestMissingPdf(part) },
                                     enabled = activeSession != null,
                                 ) {
-                                    Icon(Icons.Filled.Sync, contentDescription = "Request from session")
+                                    Icon(Icons.Filled.Sync, contentDescription = "Demander à la session")
                                 }
                             },
                         )
@@ -1727,7 +1727,7 @@ private fun InstrumentFilterDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(0.92f),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = { Text("Filter by instrument") },
+        title = { Text("Filtrer par instrument") },
         text = {
             FlowRow(
                 modifier = Modifier
@@ -1740,7 +1740,7 @@ private fun InstrumentFilterDialog(
                 FilterChip(
                     selected = selectedInstrumentId == null,
                     onClick = { onSelect(null) },
-                    label = { Text("All instruments") },
+                    label = { Text("Tous les instruments") },
                 )
                 instruments.forEach { instrument ->
                     FilterChip(
@@ -1753,7 +1753,7 @@ private fun InstrumentFilterDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Annuler") }
         },
     )
 }
@@ -1766,7 +1766,7 @@ private fun SettingsScreen(
     goBack: () -> Unit,
 ) {
     val metadata by repository.metadata.collectAsStateWithLifecycle(initialValue = null)
-    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musicien")
     val sessionRole by repository.sessionRole.collectAsStateWithLifecycle(initialValue = SessionRole.Musician)
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
@@ -1778,21 +1778,21 @@ private fun SettingsScreen(
         if (uri != null) scope.launch {
             runCatching { repository.importLibrary(uri) }
                 .onSuccess { snackbar.showSnackbar(importMessage(it)) }
-                .onFailure { snackbar.showSnackbar(it.message ?: "Import failed") }
+                .onFailure { snackbar.showSnackbar(it.message ?: "Échec de l’import") }
         }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text("Réglages") },
                 navigationIcon = {
                     IconButton(onClick = goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
                     }
                 },
                 actions = {
                     IconButton(onClick = { importLibrary.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = "Import library ZIP")
+                        Icon(Icons.Filled.FileDownload, contentDescription = "Importer un ZIP de bibliothèque")
                     }
                 },
             )
@@ -1805,32 +1805,32 @@ private fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Library", style = MaterialTheme.typography.titleMedium)
+            Text("Bibliothèque", style = MaterialTheme.typography.titleMedium)
             Text("Version ${metadata?.version ?: "-"} - ${metadata?.date ?: "-"}")
             OutlinedButton(onClick = { importLibrary.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
                 Icon(Icons.Filled.FileDownload, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Import library ZIP")
+                Text("Importer un ZIP de bibliothèque")
             }
             HorizontalDivider()
-            Text("User", style = MaterialTheme.typography.titleMedium)
+            Text("Utilisateur", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = editableDisplayName,
                 onValueChange = { editableDisplayName = it },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Display name") },
+                label = { Text("Nom affiché") },
                 singleLine = true,
             )
             Button(
                 enabled = editableDisplayName.isNotBlank() && editableDisplayName.trim() != displayName,
                 onClick = { scope.launch { repository.setDisplayName(editableDisplayName) } },
             ) {
-                Text("Save display name")
+                Text("Enregistrer le nom")
             }
             HorizontalDivider()
-            Text("Selected instrument", style = MaterialTheme.typography.titleMedium)
+            Text("Instrument sélectionné", style = MaterialTheme.typography.titleMedium)
             Text(
-                selectedInstrument?.name ?: "Choose the default part to open from song lists.",
+                selectedInstrument?.name ?: "Choisissez la partie à ouvrir par défaut depuis les listes de morceaux.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             FlowRow(
@@ -1849,7 +1849,7 @@ private fun SettingsScreen(
                 }
             }
             HorizontalDivider()
-            Text("Role", style = MaterialTheme.typography.titleMedium)
+            Text("Rôle", style = MaterialTheme.typography.titleMedium)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1858,7 +1858,7 @@ private fun SettingsScreen(
                 FilterChip(
                     selected = sessionRole == SessionRole.Musician,
                     onClick = { scope.launch { repository.setSessionRole(SessionRole.Musician) } },
-                    label = { Text("Musician") },
+                    label = { Text("Musicien") },
                 )
                 FilterChip(
                     selected = sessionRole == SessionRole.Master,
@@ -1867,7 +1867,7 @@ private fun SettingsScreen(
                             confirmMasterRole = true
                         }
                     },
-                    label = { Text("Master") },
+                    label = { Text("Chef") },
                 )
             }
         }
@@ -1875,8 +1875,8 @@ private fun SettingsScreen(
     if (confirmMasterRole) {
         AlertDialog(
             onDismissRequest = { confirmMasterRole = false },
-            title = { Text("Switch to master?") },
-            text = { Text("Master role can control the session song for everyone.") },
+            title = { Text("Passer chef ?") },
+            text = { Text("Le rôle chef peut contrôler le morceau de session pour tout le monde.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -1884,12 +1884,12 @@ private fun SettingsScreen(
                         scope.launch { repository.setSessionRole(SessionRole.Master) }
                     },
                 ) {
-                    Text("Yes")
+                    Text("Oui")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmMasterRole = false }) {
-                    Text("No")
+                    Text("Non")
                 }
             },
         )
@@ -1980,7 +1980,7 @@ private fun PdfViewerScreen(
                     reloadToken += 1
                     snackbar.showSnackbar(it.message)
                 }
-                .onFailure { snackbar.showSnackbar(it.message ?: "Could not save personal version") }
+                .onFailure { snackbar.showSnackbar(it.message ?: "Impossible d’enregistrer la version personnelle") }
         }
     }
 
@@ -2015,12 +2015,12 @@ private fun PdfViewerScreen(
                     .align(Alignment.TopCenter),
                 navigationIcon = {
                     IconButton(onClick = goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
                     }
                 },
                 actions = {
                     IconButton(onClick = { partSelectorOpen = true }) {
-                        Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = "Parts")
+                        Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = "Parties")
                     }
                     IconButton(
                         onClick = {
@@ -2029,18 +2029,18 @@ private fun PdfViewerScreen(
                             scope.launch { repository.setPartRotation(partId, nextRotation) }
                         },
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate")
+                        Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Tourner")
                     }
                     Box {
                         IconButton(onClick = { overflowOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Plus")
                         }
                         DropdownMenu(
                             expanded = overflowOpen,
                             onDismissRequest = { overflowOpen = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Replace Part") },
+                                text = { Text("Remplacer la partie") },
                                 leadingIcon = {
                                     Icon(Icons.Filled.UploadFile, contentDescription = null)
                                 },
@@ -2050,7 +2050,7 @@ private fun PdfViewerScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Report Issue") },
+                                text = { Text("Signaler un problème") },
                                 leadingIcon = {
                                     Icon(Icons.Filled.ReportProblem, contentDescription = null)
                                 },
@@ -2058,14 +2058,14 @@ private fun PdfViewerScreen(
                                     overflowOpen = false
                                     reportPartIssue(
                                         context = context,
-                                        songTitle = viewerSong?.title ?: "Unknown song",
+                                        songTitle = viewerSong?.title ?: "Morceau inconnu",
                                         part = currentPart,
                                     )
                                 },
                             )
                             if (overridePath != null && officialPath != null && !preferOriginal) {
                                 DropdownMenuItem(
-                                    text = { Text("View Original") },
+                                    text = { Text("Voir l’original") },
                                     leadingIcon = {
                                         Icon(Icons.Filled.Restore, contentDescription = null)
                                     },
@@ -2077,7 +2077,7 @@ private fun PdfViewerScreen(
                             }
                             if (overridePath != null && preferOriginal) {
                                 DropdownMenuItem(
-                                    text = { Text("Return to My Version") },
+                                    text = { Text("Revenir à ma version") },
                                     leadingIcon = {
                                         Icon(Icons.Filled.SwapHoriz, contentDescription = null)
                                     },
@@ -2090,7 +2090,7 @@ private fun PdfViewerScreen(
                             if (overridePath != null) {
                                 HorizontalDivider()
                                 DropdownMenuItem(
-                                    text = { Text("Remove My Version") },
+                                    text = { Text("Supprimer ma version") },
                                     leadingIcon = {
                                         Icon(Icons.Filled.Delete, contentDescription = null)
                                     },
@@ -2124,7 +2124,7 @@ private fun PdfViewerScreen(
                     songId != session?.currentSongId
                 ) {
                     FloatingActionButton(onClick = { songId?.let(repository::setSessionSong) }) {
-                        Icon(Icons.Filled.UploadFile, contentDescription = "Set session song")
+                        Icon(Icons.Filled.UploadFile, contentDescription = "Définir comme morceau de session")
                     }
                 }
                 SessionSongFab(
@@ -2170,7 +2170,7 @@ private fun PartSelectorDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.fillMaxWidth(0.92f),
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        title = { Text("Select part") },
+        title = { Text("Choisir une partie") },
         text = {
             Column {
                 LazyVerticalGrid(
@@ -2191,11 +2191,11 @@ private fun PartSelectorDialog(
         },
         confirmButton = {
             TextButton(onClick = onToggleOtherParts) {
-                Text(if (showOtherParts) "Selected instrument" else "Show other parts")
+                Text(if (showOtherParts) "Instrument sélectionné" else "Afficher les autres parties")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text("Fermer") }
         },
     )
 }
@@ -2243,7 +2243,7 @@ private fun PdfPage(
             } else bitmap?.let {
                 Image(
                     bitmap = it.asImageBitmap(),
-                    contentDescription = "PDF page",
+                    contentDescription = "Page PDF",
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(path, page) {
@@ -2280,7 +2280,7 @@ private fun PdfPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(onClick = { setPage((page - 1).coerceAtLeast(0)) }, enabled = page > 0) {
-                        Text("Previous")
+                        Text("Précédent")
                     }
                     Card {
                         Text(
@@ -2292,7 +2292,7 @@ private fun PdfPage(
                         onClick = { setPage((page + 1).coerceAtMost((renderer?.pageCount ?: 1) - 1)) },
                         enabled = page < ((renderer?.pageCount ?: 1) - 1),
                     ) {
-                        Text("Next")
+                        Text("Suivant")
                     }
                 }
             }
@@ -2308,9 +2308,9 @@ private fun UnavailablePart(modifier: Modifier = Modifier) {
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Part unavailable", style = MaterialTheme.typography.headlineSmall)
+        Text("Partie indisponible", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
-        Text("This catalog entry exists, but its PDF is not installed locally yet.")
+        Text("Cette entrée existe dans le catalogue, mais son PDF n’est pas encore installé localement.")
     }
 }
 
@@ -2390,28 +2390,28 @@ private fun lastSeenSortBucket(lastSeenMs: Long): Long =
 
 private fun reportSongIssue(context: Context, songTitle: String) {
     val body = """
-        Issue report
-        Song: $songTitle
+        Signalement
+        Morceau : $songTitle
 
-        Details:
+        Détails :
     """.trimIndent()
-    openIssueMessage(context, "Issue with song: $songTitle", body)
+    openIssueMessage(context, "Problème avec le morceau : $songTitle", body)
 }
 
 private fun reportPartIssue(context: Context, songTitle: String, part: PartWithInstrument?) {
-    val partLabel = part?.let { "${it.instrumentName} - ${displayVoice(it.voice)}" } ?: "Unknown part"
+    val partLabel = part?.let { "${it.instrumentName} - ${displayVoice(it.voice)}" } ?: "Partie inconnue"
     val body = buildString {
-        appendLine("Issue report")
-        appendLine("Song: $songTitle")
-        appendLine("Part: $partLabel")
+        appendLine("Signalement")
+        appendLine("Morceau : $songTitle")
+        appendLine("Partie : $partLabel")
         part?.let {
             appendLine("PDF: ${it.pdfArchivePath}")
-            appendLine("Part ID: ${it.id}")
+            appendLine("ID de partie : ${it.id}")
         }
         appendLine()
-        appendLine("Details:")
+        appendLine("Détails :")
     }
-    openIssueMessage(context, "Issue with part: $songTitle - $partLabel", body)
+    openIssueMessage(context, "Problème avec la partie : $songTitle - $partLabel", body)
 }
 
 private fun openIssueMessage(context: Context, subject: String, body: String) {
@@ -2420,5 +2420,5 @@ private fun openIssueMessage(context: Context, subject: String, body: String) {
         putExtra(Intent.EXTRA_SUBJECT, subject)
         putExtra(Intent.EXTRA_TEXT, body)
     }
-    context.startActivity(Intent.createChooser(intent, "Report issue"))
+    context.startActivity(Intent.createChooser(intent, "Signaler un problème"))
 }
