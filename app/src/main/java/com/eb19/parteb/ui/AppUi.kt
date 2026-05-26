@@ -661,6 +661,17 @@ private fun LibraryScreen(
                             }
                         }
                     }
+                    if (activeSession.role == SessionRole.Master) {
+                        OutlinedButton(
+                            onClick = { repository.resetPlayedSongs() },
+                            enabled = activeSession.playedSongIds.isNotEmpty(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp, vertical = 8.dp),
+                        ) {
+                            Text("Reset played checkmarks")
+                        }
+                    }
                 }
             }
         },
@@ -1235,6 +1246,13 @@ private fun SessionScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text("Change master password")
+                            }
+                            OutlinedButton(
+                                onClick = { repository.resetPlayedSongs() },
+                                enabled = isLive && activeSession.playedSongIds.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Reset played checkmarks")
                             }
                             OutlinedButton(
                                 onClick = {

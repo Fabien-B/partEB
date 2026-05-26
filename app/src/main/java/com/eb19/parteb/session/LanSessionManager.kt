@@ -240,6 +240,11 @@ class LanSessionManager(
         applySessionSong(songId, sourceDeviceId = deviceId, openLocally = true)
     }
 
+    fun resetPlayedSongs() {
+        mutateState { copy(playedSongIds = emptySet()) }
+        broadcast("session.reset_played", JSONObject().put("revision", state?.revision ?: 0L))
+    }
+
     fun requestMissingPdf(partId: String, archivePath: String, expectedSha256: String) {
         val requestId = newRequestId()
         val payload = JSONObject()
@@ -393,6 +398,10 @@ class LanSessionManager(
             "session.rename" -> renameSession(message.payload.getString("sessionName"))
             "session.change_password" -> changePassword(message.payload.getString("newPassword"))
             "session.end" -> endSession()
+            "session.reset_played" -> {
+                applyResetPlayedSongs(message.payload.optLong("revision", 0L))
+                forward(message)
+            }
             "command.open_song" -> {
                 val songId = message.payload.getString("songId")
                 applyRemoteSessionSong(
@@ -555,6 +564,16 @@ class LanSessionManager(
         onOpenSong(songId)
     }
 
+    private fun applyResetPlayedSongs(revision: Long) {
+        val current = state ?: return
+        if (revision > 0L && revision < current.revision) return
+        state = current.copy(
+            revision = maxOf(current.revision, revision),
+            playedSongIds = emptySet(),
+        )
+        publishState()
+    }
+
     private fun receiveState(json: JSONObject) {
         val incoming = LanSessionState.fromJson(json)
         val current = state
@@ -660,11 +679,9 @@ class LanSessionManager(
             .groupBy { it.deviceId }
             .map { (_, entries) -> entries.maxBy { it.lastSeenMs } }
             .sortedBy { it.displayName.lowercase() }
-        val playedSongIds = current.playedSongIds + incoming.playedSongIds
         return winner.copy(
             epoch = maxOf(current.epoch, incoming.epoch),
             revision = maxOf(current.revision, incoming.revision),
-            playedSongIds = playedSongIds,
             participants = participants,
         )
     }

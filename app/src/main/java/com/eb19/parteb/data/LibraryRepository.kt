@@ -281,6 +281,13 @@ class LibraryRepository(
         if (manager == null) _remoteOpenSong.tryEmit(songId)
     }
 
+    fun resetPlayedSongs() {
+        val session = _session.value ?: return
+        if (localSessionRole != SessionRole.Master) return
+        lan?.resetPlayedSongs()
+        _session.value = session.copy(playedSongIds = emptySet())
+    }
+
     private fun openSessionSongFromCommand(songId: String) {
         _localSongId.value = songId
         _remoteOpenSong.tryEmit(songId)
