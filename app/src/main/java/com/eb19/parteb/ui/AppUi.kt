@@ -118,6 +118,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.graphics.drawable.toBitmap
@@ -138,6 +139,7 @@ import com.eb19.parteb.data.SongListItem
 import com.eb19.parteb.domain.displayVoice
 import com.eb19.parteb.pdf.PdfPageRenderer
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private object Routes {
@@ -512,6 +514,7 @@ private fun LibraryScreen(
     var confirmRemoveBook by remember { mutableStateOf(false) }
     var bookFabMenuOpen by remember { mutableStateOf(false) }
     var bookEditMode by rememberSaveable(selectedBookId) { mutableStateOf(false) }
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     fun requestEditBook() {
         if (selectedBook?.isProtected == true) {
             confirmProtectedAdd = true
@@ -560,6 +563,12 @@ private fun LibraryScreen(
             viewOriginalBook = false
         }
     }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(5_000)
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -597,6 +606,62 @@ private fun LibraryScreen(
                         openSettings()
                     },
                 )
+                Spacer(Modifier.weight(1f))
+                session?.let { activeSession ->
+                    HorizontalDivider()
+                    Text(
+                        "Connected users",
+                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    activeSession.participants
+                        .sortedWith(
+                            compareBy<com.eb19.parteb.data.SessionParticipant> { it.id != activeSession.localUserId }
+                                .thenByDescending { lastSeenSortBucket(it.lastSeenMs) }
+                                .thenBy { it.displayName.lowercase() }
+                                .thenBy { it.id },
+                        )
+                        .forEach { participant ->
+                            val isMe = participant.id == activeSession.localUserId
+                            val hasSessionSong = activeSession.currentSongId != null
+                            val receivedSessionSong = hasSessionSong && participant.localSongId == activeSession.currentSongId
+                        val unseenMs = (nowMs - participant.lastSeenMs).coerceAtLeast(0L)
+                        val veryStale = unseenMs > 60_000
+                        val textDecoration = if (veryStale) TextDecoration.LineThrough else TextDecoration.None
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 28.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (isMe) "${participant.displayName} (me)" else participant.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    textDecoration = textDecoration,
+                                )
+                                Text(
+                                    listOfNotNull(
+                                        if (participant.isMaster) "Master" else "Musician",
+                                        "seen ${formatElapsed(unseenMs)} ago",
+                                    ).joinToString(" - "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textDecoration = textDecoration,
+                                )
+                            }
+                            if (receivedSessionSong) {
+                                Icon(
+                                    Icons.Filled.Check,
+                                    contentDescription = "Received session song",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         },
     ) {
@@ -1854,6 +1919,10 @@ private fun PdfViewerScreen(
     }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(partId) {
+        rotationDegrees = repository.getPartRotation(partId)
+    }
+
     LaunchedEffect(partId, preferOriginal, reloadToken) {
         unavailable = false
         val resolved = repository.resolvePart(partId)
@@ -1935,7 +2004,13 @@ private fun PdfViewerScreen(
                     IconButton(onClick = { partSelectorOpen = true }) {
                         Icon(Icons.AutoMirrored.Filled.LibraryBooks, contentDescription = "Parts")
                     }
-                    IconButton(onClick = { rotationDegrees = (rotationDegrees + 90) % 360 }) {
+                    IconButton(
+                        onClick = {
+                            val nextRotation = (rotationDegrees + 90) % 360
+                            rotationDegrees = nextRotation
+                            scope.launch { repository.setPartRotation(partId, nextRotation) }
+                        },
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate")
                     }
                     Box {
@@ -2019,7 +2094,7 @@ private fun PdfViewerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(16.dp),
+                    .padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 80.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2181,11 +2256,12 @@ private fun PdfPage(
                     Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
                         .padding(8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = { setPage((page - 1).coerceAtLeast(0)) }, enabled = page > 0) {
+                    Button(onClick = { setPage((page - 1).coerceAtLeast(0)) }, enabled = page > 0) {
                         Text("Previous")
                     }
                     Card {
@@ -2194,7 +2270,7 @@ private fun PdfPage(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                     }
-                    OutlinedButton(
+                    Button(
                         onClick = { setPage((page + 1).coerceAtMost((renderer?.pageCount ?: 1) - 1)) },
                         enabled = page < ((renderer?.pageCount ?: 1) - 1),
                     ) {
@@ -2280,6 +2356,19 @@ private fun songTitle(songs: List<SongListItem>, songId: String?): String? =
 
 private fun instrumentName(instruments: List<InstrumentEntity>, instrumentId: String?): String? =
     instrumentId?.let { id -> instruments.firstOrNull { it.id == id }?.name ?: id }
+
+private fun formatElapsed(ms: Long): String {
+    val seconds = ((ms / 1_000).coerceAtLeast(0) / 5) * 5
+    if (seconds < 10) return "<10s"
+    if (seconds < 60) return "${seconds}s"
+    val minutes = seconds / 60
+    if (minutes < 60) return "${minutes}m"
+    val hours = minutes / 60
+    return "${hours}h"
+}
+
+private fun lastSeenSortBucket(lastSeenMs: Long): Long =
+    lastSeenMs / 10_000
 
 private fun reportSongIssue(context: Context, songTitle: String) {
     val body = """

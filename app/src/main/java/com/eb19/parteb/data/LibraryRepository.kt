@@ -110,6 +110,9 @@ class LibraryRepository(
 
     suspend fun setSelectedInstrument(id: String) = profileStore.setSelectedInstrument(id)
     suspend fun setDisplayName(name: String) = profileStore.setDisplayName(name)
+    suspend fun getPartRotation(partId: String): Int = profileStore.getPartRotation(partId)
+    suspend fun setPartRotation(partId: String, rotationDegrees: Int) =
+        profileStore.setPartRotation(partId, rotationDegrees)
 
     fun setLocalSong(songId: String?) {
         _localSongId.value = songId
@@ -227,6 +230,7 @@ class LibraryRepository(
                     instrumentId = instrumentId,
                     localSongId = _localSongId.value,
                     isMaster = localSessionRole == SessionRole.Master,
+                    lastSeenMs = System.currentTimeMillis(),
                 ),
             ),
         )
@@ -449,6 +453,7 @@ data class SessionParticipant(
     val instrumentId: String?,
     val localSongId: String?,
     val isMaster: Boolean,
+    val lastSeenMs: Long = System.currentTimeMillis(),
 )
 
 data class ImportSummary(

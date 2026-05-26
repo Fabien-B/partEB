@@ -7,6 +7,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 import java.util.UUID
 
 private val Context.profileDataStore by preferencesDataStore("profile")
@@ -17,6 +18,7 @@ class ProfileStore(private val context: Context) {
     private val deviceIdKey = stringPreferencesKey("device_id")
     private val sessionRoleKey = stringPreferencesKey("session_role")
     private val rememberedLanSessionKey = stringPreferencesKey("remembered_lan_session")
+    private val partRotationsKey = stringPreferencesKey("part_rotations")
 
     val selectedInstrumentId: Flow<String?> =
         context.profileDataStore.data.map { it[selectedInstrumentKey] }
@@ -63,4 +65,26 @@ class ProfileStore(private val context: Context) {
     suspend fun clearSelectedInstrument() {
         context.profileDataStore.edit { it.remove(selectedInstrumentKey) }
     }
+
+    suspend fun getPartRotation(partId: String): Int {
+        val json = context.profileDataStore.data.first()[partRotationsKey] ?: return 0
+        return runCatching { JSONObject(json).optInt(partId, 0).normalizeRotation() }.getOrDefault(0)
+    }
+
+    suspend fun setPartRotation(partId: String, rotationDegrees: Int) {
+        context.profileDataStore.edit { preferences ->
+            val rotations = runCatching { JSONObject(preferences[partRotationsKey].orEmpty()) }
+                .getOrDefault(JSONObject())
+            val normalized = rotationDegrees.normalizeRotation()
+            if (normalized == 0) {
+                rotations.remove(partId)
+            } else {
+                rotations.put(partId, normalized)
+            }
+            preferences[partRotationsKey] = rotations.toString()
+        }
+    }
+
+    private fun Int.normalizeRotation(): Int =
+        ((this % 360) + 360) % 360
 }
