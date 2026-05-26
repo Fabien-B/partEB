@@ -229,9 +229,9 @@ class LanSessionManager(
             )
             onOpenSong(sessionSongId)
         } else {
-            state = state?.copy(
-                participants = state!!.participants.filterNot { it.deviceId == deviceId } + localParticipant(),
-            )
+            state = state?.let { current ->
+                current.copy(participants = current.participants.filterNot { it.deviceId == deviceId } + localParticipant())
+            }
             publishState()
         }
     }
@@ -696,9 +696,9 @@ class LanSessionManager(
                 )
             }
         } else {
-            state = state?.copy(
-                participants = state!!.participants.filterNot { it.deviceId == participant.deviceId } + participant,
-            )
+            state = state?.let { current ->
+                current.copy(participants = current.participants.filterNot { it.deviceId == participant.deviceId } + participant)
+            }
             publishState()
         }
     }
@@ -712,9 +712,9 @@ class LanSessionManager(
     }
 
     private fun touchLocalParticipant(broadcast: Boolean = true) {
-        state = state?.copy(
-            participants = state!!.participants.filterNot { it.deviceId == deviceId } + localParticipant(),
-        )
+        state = state?.let { current ->
+            current.copy(participants = current.participants.filterNot { it.deviceId == deviceId } + localParticipant())
+        }
         publishState(broadcast = broadcast)
     }
 
