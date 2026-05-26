@@ -1689,6 +1689,7 @@ private fun SettingsScreen(
     val selectedId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
     val selectedInstrument = instruments.firstOrNull { it.id == selectedId }
     var editableDisplayName by rememberSaveable(displayName) { mutableStateOf(displayName) }
+    var confirmMasterRole by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val importLibrary = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -1743,23 +1744,6 @@ private fun SettingsScreen(
             ) {
                 Text("Save display name")
             }
-            Text("Role", style = MaterialTheme.typography.titleMedium)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = sessionRole == SessionRole.Musician,
-                    onClick = { scope.launch { repository.setSessionRole(SessionRole.Musician) } },
-                    label = { Text("Musician") },
-                )
-                FilterChip(
-                    selected = sessionRole == SessionRole.Master,
-                    onClick = { scope.launch { repository.setSessionRole(SessionRole.Master) } },
-                    label = { Text("Master") },
-                )
-            }
             HorizontalDivider()
             Text("Selected instrument", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -1781,7 +1765,51 @@ private fun SettingsScreen(
                     )
                 }
             }
+            HorizontalDivider()
+            Text("Role", style = MaterialTheme.typography.titleMedium)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = sessionRole == SessionRole.Musician,
+                    onClick = { scope.launch { repository.setSessionRole(SessionRole.Musician) } },
+                    label = { Text("Musician") },
+                )
+                FilterChip(
+                    selected = sessionRole == SessionRole.Master,
+                    onClick = {
+                        if (sessionRole != SessionRole.Master) {
+                            confirmMasterRole = true
+                        }
+                    },
+                    label = { Text("Master") },
+                )
+            }
         }
+    }
+    if (confirmMasterRole) {
+        AlertDialog(
+            onDismissRequest = { confirmMasterRole = false },
+            title = { Text("Switch to master?") },
+            text = { Text("Master role can control the session song for everyone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmMasterRole = false
+                        scope.launch { repository.setSessionRole(SessionRole.Master) }
+                    },
+                ) {
+                    Text("Yes")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmMasterRole = false }) {
+                    Text("No")
+                }
+            },
+        )
     }
 }
 
