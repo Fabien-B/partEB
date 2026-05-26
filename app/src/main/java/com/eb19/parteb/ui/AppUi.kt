@@ -236,7 +236,7 @@ fun PartEbApp(repository: LibraryRepository) {
                     }
                 }
                 composable(Routes.Instrument) {
-                    InstrumentScreen(repository) {
+                    ProfileSetupScreen(repository) {
                         nav.navigate(Routes.Library) {
                             popUpTo(Routes.Instrument) { inclusive = true }
                         }
@@ -398,22 +398,72 @@ private fun ImportScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun InstrumentScreen(repository: LibraryRepository, onSelected: () -> Unit) {
+private fun ProfileSetupScreen(repository: LibraryRepository, onComplete: () -> Unit) {
     val instruments by repository.instruments.collectAsStateWithLifecycle(initialValue = emptyList())
+    val displayName by repository.displayName.collectAsStateWithLifecycle(initialValue = "Musician")
+    val selectedInstrumentId by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
+    var name by rememberSaveable(displayName) { mutableStateOf(displayName) }
+    var instrumentId by rememberSaveable(selectedInstrumentId) { mutableStateOf(selectedInstrumentId) }
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = { TopAppBar(title = { Text("Select instrument") }) }) { padding ->
-        LazyColumn(Modifier.padding(padding)) {
-            items(instruments) { instrument ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Musician profile") }) }) { padding ->
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "Musician name",
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                label = { Text("Display name") },
+                singleLine = true,
+            )
+            Text(
+                "Instrument",
+                modifier = Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            instruments.forEach { instrument ->
+                val selected = instrument.id == instrumentId
                 ListRow(
                     title = instrument.name,
                     subtitle = "Use this part by default",
-                    onClick = {
-                        scope.launch {
-                            repository.setSelectedInstrument(instrument.id)
-                            onSelected()
+                    selected = selected,
+                    onClick = { instrumentId = instrument.id },
+                    trailing = {
+                        if (selected) {
+                            Icon(Icons.Filled.Check, contentDescription = null)
                         }
                     },
                 )
+            }
+            Button(
+                enabled = name.isNotBlank() && instrumentId != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                onClick = {
+                    val selectedId = instrumentId ?: return@Button
+                    scope.launch {
+                        repository.setDisplayName(name)
+                        repository.setSelectedInstrument(selectedId)
+                        onComplete()
+                    }
+                },
+            ) {
+                Text("Continue")
             }
         }
     }

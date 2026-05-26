@@ -250,6 +250,14 @@ class LibraryRepository(
         if (!passwordMatches) return false
         localSessionRole = SessionRole.Master
         _session.value = session.copy(role = SessionRole.Master).withLocalParticipant { copy(isMaster = true) }
+        val localParticipant = session.participants.firstOrNull { it.id == session.localUserId }
+        lan?.updateParticipant(
+            displayName = localParticipant?.displayName ?: "Musician",
+            instrumentId = localParticipant?.instrumentId,
+            localSongId = _localSongId.value,
+            isMaster = true,
+            sessionSongId = null,
+        )
         return true
     }
 
@@ -258,7 +266,7 @@ class LibraryRepository(
         if (localSessionRole != SessionRole.Master) return
         if (session.connection != SessionConnectionState.Connected && session.connection != SessionConnectionState.Coordinator) return
         val manager = lan
-        pendingSessionSongId = songId
+        if (manager == null) pendingSessionSongId = songId
         manager?.setSessionSong(songId)
         _localSongId.value = songId
         _session.value = session.copy(

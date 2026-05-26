@@ -5,8 +5,8 @@
 - Discover sessions on the same LAN without a server.
 - Let musicians join visible sessions without a password.
 - Require the password only for master elevation.
-- Keep a session alive while at least one device remains connected.
-- Allow any device to become the session coordinator if the previous coordinator disappears.
+- Keep a session alive while at least one device remembers it.
+- Allow any awake subset of devices to continue operating without a coordinator.
 - Recover automatically after device sleep, app backgrounding, WiFi roaming, or temporary socket loss.
 - Heal temporary LAN partitions without creating permanent split sessions.
 - Avoid battery drain during long idle periods.
@@ -17,17 +17,20 @@
 Discovery uses Android NSD / DNS-SD.
 
 - Service type: `_parteb-session._tcp.`
-- Service name: `PartEB - <session name>`
-- Port: TCP server port opened by the current coordinator.
+- Service name: `PartEB - <session name> - <device id prefix>`
+- Port: TCP server port opened by the advertising peer.
 
 The advertised TXT record contains:
 
 - `protocol=1`
 - `sessionId=<uuid>`
 - `sessionName=<human readable name>`
-- `coordinatorId=<device id>`
+- `deviceId=<device id>`
+- `coordinatorId=<device id>` for compatibility with older builds
+- `epoch=<integer>`
+- `revision=<integer>`
 
-Session traffic uses one TCP connection per joined device to the current coordinator. Messages are newline-delimited UTF-8 JSON objects.
+Session traffic uses direct TCP peer connections between devices in the same session. Messages are newline-delimited UTF-8 JSON objects.
 
 ## Stable IDs
 
@@ -39,7 +42,8 @@ Each device generates and persists:
 Each session has:
 
 - `sessionId`: UUID generated when created.
-- `epoch`: integer incremented whenever coordination ownership changes.
+- `epoch`: compatibility field; mesh peers do not elect a coordinator.
+- `revision`: monotonically increasing local state version.
 
 ## Roles
 
@@ -50,43 +54,21 @@ Each session has:
 
 Master privilege is session state, not connection ownership. Multiple devices may be masters.
 
-## Coordinator
+## Peer Mesh
 
-Exactly one connected device acts as coordinator at a time.
+Every joined device:
 
-The coordinator:
+- advertises its own peer endpoint
+- accepts TCP peer connections
+- connects to discovered peers for the same `sessionId`
+- exchanges full session state and commands directly
+- keeps operating if any other peer sleeps or disappears
 
-- advertises the NSD service
-- accepts TCP clients
-- maintains authoritative session state
-- broadcasts state updates
-- stores no special master privilege by default
-
-The creator starts as coordinator and master.
-
-## Coordinator Failover
-
-Every device maintains the latest full session state.
-
-If the coordinator connection is lost:
-
-1. Devices wait a randomized delay between 250 and 1000 ms.
-2. The connected device with the lexicographically smallest `deviceId` becomes coordinator.
-3. The new coordinator increments `epoch`.
-4. It starts advertising the same `sessionId`.
-5. Other devices reconnect to the new advertisement.
-
-If two coordinators appear with the same `sessionId`, they must reconcile instead of continuing as separate sessions.
-
-Coordinator election after reconciliation:
-
-1. Prefer the coordinator with the highest `epoch`.
-2. If epochs match, prefer the coordinator whose state has the highest `revision`.
-3. If revisions match, prefer the lower `coordinatorId`.
-
-The losing coordinator stops advertising and reconnects to the winner as a client.
+There is no authoritative network owner. State is replicated across visible peers.
 
 ## Partition Healing
+
+Every device maintains the latest full session state.
 
 The WiFi router may be switched off, devices may wander out of range, or Android may temporarily disconnect WiFi while sleeping. These cases create a LAN partition. A partition must be treated as a temporary connectivity problem, not as a reason to create a new unrelated session.
 
@@ -105,16 +87,16 @@ Each device persists the latest known session identity and state:
 Rules:
 
 - Devices that already know a non-ended session must revive the same `sessionId`; they must not generate a new `sessionId` just because discovery is temporarily empty.
-- A device may become a temporary coordinator for the remembered `sessionId` if it cannot find another coordinator after a recovery window.
-- Temporary coordinators must advertise the remembered `sessionId`, `epoch`, `revision`, and `coordinatorId`.
-- When partitions merge and multiple coordinators for the same `sessionId` are discovered, all devices converge on the election winner above.
+- A device may advertise itself as a peer for the remembered `sessionId` even if no other peer is visible.
+- Peers advertise the remembered `sessionId`, `epoch`, `revision`, `deviceId`, and compatibility `coordinatorId`.
+- When partitions merge, peers connect directly and merge replicated session state.
 - State changes made while partitioned are accepted only if they have a monotonically increasing `revision` and an operation id unique per device.
 - For concurrent master commands, deterministic conflict resolution is used: highest `revision` wins; if equal, compare command timestamp; if still equal, compare source `deviceId`.
 - Participant presence is merged by `deviceId`, keeping the newest participant record.
 - Explicit `session.end` wins over revival only if it has a valid higher revision or an end marker newer than the local remembered state.
 - The UI should show `reconnecting` or `offline session` during a partition, not `not connected`, unless the user explicitly leaves or the remembered session expires.
 
-The goal is eventual convergence: after the WiFi/router returns, all devices with the same remembered session settle on one coordinator and one session state.
+The goal is eventual convergence: after the WiFi/router returns, all devices with the same remembered session settle on one session state.
 
 ## LAN Room Lifecycle
 
@@ -125,8 +107,8 @@ For the dedicated rehearsal WiFi use case, membership is defined by LAN presence
 - The app should remember the latest known session state locally.
 - A sleeping or backgrounded device may drop TCP sockets and NSD registration.
 - Dropping a socket is not the same as leaving the session.
-- On wake or app foreground, the device should restart discovery, reconnect to the current coordinator, and publish its latest local participant state.
-- If the previous coordinator disappeared while devices were sleeping, the awake devices elect a new coordinator using the coordinator failover rules.
+- On wake or app foreground, the device should restart discovery, reconnect to visible peers, and publish its latest local participant state.
+- If other devices disappeared while sleeping, the awake subset keeps operating and merges when peers return.
 - A session ends only when a master explicitly ends it, or when no device has seen the session on the LAN for a long expiry window.
 
 The LAN room therefore behaves as durable rehearsal state, while individual TCP connections are disposable.
@@ -135,12 +117,12 @@ The LAN room therefore behaves as durable rehearsal state, while individual TCP 
 
 The protocol should avoid keeping devices awake solely to preserve a socket.
 
-- Use active heartbeats only while the app is foregrounded, displaying session content, transferring files, or acting as coordinator.
+- Use active heartbeats only while the app is foregrounded, displaying session content, transferring files, or accepting peer connections.
 - Use a slower idle heartbeat when the app is backgrounded but the device remains awake.
 - Allow Android to suspend sockets during sleep.
 - On wake, recover through discovery and state reconciliation instead of relying on an always-on connection.
 - Avoid high-frequency multicast or broadcast traffic.
-- Avoid holding WiFi or multicast locks except during short discovery windows, coordinator advertisement, or active transfers.
+- Avoid holding WiFi or multicast locks except during short discovery windows, peer advertisement, or active transfers.
 
 ## Session State
 
@@ -190,7 +172,7 @@ Every message is a single JSON object:
 
 ## Join Flow
 
-Client connects to coordinator TCP port and sends:
+Peer connects to a discovered peer TCP port and sends:
 
 ```json
 {
@@ -207,14 +189,14 @@ Client connects to coordinator TCP port and sends:
 }
 ```
 
-Coordinator replies:
+Remote peer replies:
 
 ```json
 {
   "type": "state.full",
   "protocol": 1,
   "sessionId": "uuid",
-  "deviceId": "coordinator-device-id",
+  "deviceId": "remote-device-id",
   "requestId": "same-request-id",
   "payload": {
     "state": {}
@@ -222,7 +204,7 @@ Coordinator replies:
 }
 ```
 
-Coordinator broadcasts `participant.updated` to all devices after accepting the join.
+Peers exchange `state.full` after connecting; the merged state is then broadcast to connected peers.
 
 ## Local Presence Updates
 
@@ -255,7 +237,7 @@ Client sends:
 }
 ```
 
-This is sent only inside the TCP connection, never via discovery. The coordinator hashes the input with the session salt and compares it.
+This is sent only inside a TCP connection, never via discovery. Current builds validate the password locally from replicated session salt/hash and then publish the local participant role.
 
 Success:
 
@@ -284,7 +266,7 @@ Failure:
 
 ## Master Commands
 
-Only masters may send these. The coordinator rejects them otherwise with `code=forbidden`.
+Only masters should send these. Current builds enforce this locally before sending.
 
 ### Set Session Song
 
@@ -409,7 +391,7 @@ Interval: 5 seconds.
 
 Timeout: 15 seconds.
 
-Timed-out participants are removed by the coordinator and state is rebroadcast.
+Sleeping participants are retained as soft presence; TCP disconnection is not treated as leaving the session.
 
 ## Versioning
 
@@ -433,9 +415,9 @@ Implement in this order:
 
 1. Persist `deviceId`.
 2. Define serializable protocol data classes.
-3. Implement local TCP coordinator for created sessions.
-4. Implement client join over direct coordinator host/port.
+3. Implement local TCP peer server for created or remembered sessions.
+4. Implement peer join over discovered host/port.
 5. Add NSD advertise/discovery.
 6. Add state broadcasts and master commands.
-7. Add heartbeat and participant timeout.
-8. Add coordinator failover.
+7. Add heartbeat and soft participant presence.
+8. Add partition healing through peer state merge.

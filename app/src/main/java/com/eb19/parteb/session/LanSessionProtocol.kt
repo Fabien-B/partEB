@@ -82,7 +82,7 @@ data class LanSessionState(
                     displayName = it.displayName,
                     instrumentId = it.instrumentId,
                     localSongId = it.localSongId,
-                    isMaster = it.deviceId == localDeviceId && localRole == SessionRole.Master,
+                    isMaster = it.role == SessionRole.Master,
                 )
             },
         )
