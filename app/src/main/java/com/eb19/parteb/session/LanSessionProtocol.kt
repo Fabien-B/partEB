@@ -83,6 +83,7 @@ data class LanSessionState(
                     instrumentId = it.instrumentId,
                     localSongId = it.localSongId,
                     isMaster = it.role == SessionRole.Master,
+                    lastSeenMs = it.lastSeenMs,
                 )
             },
         )

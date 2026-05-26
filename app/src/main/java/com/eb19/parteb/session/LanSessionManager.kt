@@ -309,8 +309,8 @@ class LanSessionManager(
         }
         heartbeatJob = scope.launch {
             while (isActive) {
-                delay(5_000)
-                touchLocalParticipant()
+                delay(HEARTBEAT_INTERVAL_MS)
+                touchLocalParticipant(broadcast = false)
                 broadcast("ping", JSONObject().put("timeMs", now()), requestId = newRequestId())
             }
         }
@@ -357,7 +357,7 @@ class LanSessionManager(
                     continue
                 }
                 if (message.sessionId != null && message.sessionId != state?.sessionId) continue
-                if (message.requestId != null && !rememberMessage(message.requestId)) continue
+                if (message.type != "pong" && message.requestId != null && !rememberMessage(message.requestId)) continue
                 try {
                     handleMessage(connection, message)
                 } catch (error: CancellationException) {
@@ -405,7 +405,10 @@ class LanSessionManager(
             "pdf.request" -> handleMissingPdfRequest(message.deviceId, message.requestId, message.payload)
             "pdf.file" -> handleMissingPdfFile(message.payload, message)
             "session.ended" -> leaveSession()
-            "ping" -> connection.send(reply("pong", message.requestId, JSONObject().put("timeMs", now())))
+            "ping" -> {
+                touchRemoteParticipant(message.deviceId)
+                connection.send(reply("pong", message.requestId, JSONObject().put("timeMs", now())))
+            }
             "pong" -> handlePong(message.deviceId)
         }
     }
@@ -413,12 +416,19 @@ class LanSessionManager(
     private fun handlePong(remoteDeviceId: String) {
         if (remoteDeviceId.isBlank()) return
         val current = state ?: return
+        val seenAt = now()
+        var changed = false
         state = current.copy(
             participants = current.participants.map {
-                if (it.deviceId == remoteDeviceId) it.copy(lastSeenMs = now()) else it
+                if (it.deviceId == remoteDeviceId && seenAt - it.lastSeenMs >= MIN_LAST_SEEN_UPDATE_MS) {
+                    changed = true
+                    it.copy(lastSeenMs = seenAt)
+                } else {
+                    it
+                }
             },
         )
-        publishState(broadcast = false)
+        if (changed) publishState(broadcast = false)
     }
 
     private fun handleParticipantUpdate(message: LanMessage) {
@@ -501,10 +511,11 @@ class LanSessionManager(
                 currentSongId = songId,
                 playedSongIds = playedSongIds + songId,
                 participants = participants.map {
-                    it.copy(
-                        localSongId = songId,
-                        lastSeenMs = if (it.deviceId == sourceDeviceId) now() else it.lastSeenMs,
-                    )
+                    if (it.deviceId == sourceDeviceId) {
+                        it.copy(localSongId = songId, lastSeenMs = now())
+                    } else {
+                        it
+                    }
                 },
             )
         }
@@ -526,13 +537,21 @@ class LanSessionManager(
             currentSongId = songId,
             playedSongIds = current.playedSongIds + songId,
             participants = current.participants.map {
-                it.copy(
-                    localSongId = songId,
-                    lastSeenMs = if (it.deviceId == sourceDeviceId) now() else it.lastSeenMs,
-                )
+                if (it.deviceId == deviceId) {
+                    it.copy(localSongId = songId, lastSeenMs = now())
+                } else {
+                    it
+                }
+            }.let { participants ->
+                if (participants.any { it.deviceId == deviceId }) {
+                    participants
+                } else {
+                    participants + localParticipant().copy(localSongId = songId)
+                }
             },
         )
-        publishState(broadcast = false)
+        latestLocalSongId = songId
+        publishState()
         onOpenSong(songId)
     }
 
@@ -675,11 +694,29 @@ class LanSessionManager(
         return next
     }
 
-    private fun touchLocalParticipant() {
+    private fun touchLocalParticipant(broadcast: Boolean = true) {
         state = state?.copy(
             participants = state!!.participants.filterNot { it.deviceId == deviceId } + localParticipant(),
         )
-        publishState()
+        publishState(broadcast = broadcast)
+    }
+
+    private fun touchRemoteParticipant(remoteDeviceId: String) {
+        if (remoteDeviceId.isBlank()) return
+        val current = state ?: return
+        val seenAt = now()
+        var changed = false
+        state = current.copy(
+            participants = current.participants.map {
+                if (it.deviceId == remoteDeviceId && seenAt - it.lastSeenMs >= MIN_LAST_SEEN_UPDATE_MS) {
+                    changed = true
+                    it.copy(lastSeenMs = seenAt)
+                } else {
+                    it
+                }
+            },
+        )
+        if (changed) publishState(broadcast = false)
     }
 
     private fun localParticipant(): LanParticipant =
@@ -738,6 +775,11 @@ class LanSessionManager(
         }
 
     private fun now(): Long = System.currentTimeMillis()
+
+    private companion object {
+        const val HEARTBEAT_INTERVAL_MS = 15_000L
+        const val MIN_LAST_SEEN_UPDATE_MS = 5_000L
+    }
 
     private fun removeDiscoveredPeer(sessionId: String, peerId: String) {
         synchronized(discoveredServiceIds) {
