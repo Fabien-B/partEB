@@ -1484,6 +1484,7 @@ private fun EditableSongRow(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        border = CardDefaults.outlinedCardBorder(),
     ) {
         Row(
             Modifier
@@ -2344,7 +2345,13 @@ private fun ListRow(
                 enabled -> MaterialTheme.colorScheme.surfaceVariant
                 else -> MaterialTheme.colorScheme.surface
             },
+            contentColor = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
         ),
+        border = CardDefaults.outlinedCardBorder(),
     ) {
         Row(
             Modifier
