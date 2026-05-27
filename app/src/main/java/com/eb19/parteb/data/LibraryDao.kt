@@ -15,7 +15,7 @@ interface LibraryDao {
     @Query("SELECT * FROM library_metadata WHERE id = 'current'")
     fun observeMetadata(): Flow<LibraryMetadataEntity?>
 
-    @Query("SELECT * FROM books ORDER BY name COLLATE NOCASE")
+    @Query("SELECT * FROM books ORDER BY isProtected DESC, name COLLATE NOCASE")
     fun observeBooks(): Flow<List<BookEntity>>
 
     @Query("SELECT * FROM instruments ORDER BY name COLLATE NOCASE")
@@ -23,9 +23,30 @@ interface LibraryDao {
 
     @Query(
         """
-        SELECT songs.id, songs.title, book_songs.no AS bookNo
+        SELECT
+            songs.id,
+            songs.title,
+            books.name AS bookName,
+            book_songs.no AS bookNo,
+            (
+                SELECT original_books.name
+                FROM original_book_songs
+                INNER JOIN books AS original_books ON original_books.id = original_book_songs.bookId
+                WHERE original_book_songs.songId = songs.id
+                ORDER BY original_book_songs.no, original_books.name COLLATE NOCASE
+                LIMIT 1
+            ) AS originalBookName,
+            (
+                SELECT original_book_songs.no
+                FROM original_book_songs
+                INNER JOIN books AS original_books ON original_books.id = original_book_songs.bookId
+                WHERE original_book_songs.songId = songs.id
+                ORDER BY original_book_songs.no, original_books.name COLLATE NOCASE
+                LIMIT 1
+            ) AS originalBookNo
         FROM songs
         INNER JOIN book_songs ON songs.id = book_songs.songId
+        INNER JOIN books ON books.id = book_songs.bookId
         WHERE book_songs.bookId = :bookId
         ORDER BY book_songs.no, songs.title COLLATE NOCASE
         """
@@ -34,24 +55,53 @@ interface LibraryDao {
 
     @Query(
         """
-        SELECT songs.id, songs.title, original_book_songs.no AS bookNo
+        SELECT
+            songs.id,
+            songs.title,
+            books.name AS bookName,
+            original_book_songs.no AS bookNo,
+            books.name AS originalBookName,
+            original_book_songs.no AS originalBookNo
         FROM songs
         INNER JOIN original_book_songs ON songs.id = original_book_songs.songId
+        INNER JOIN books ON books.id = original_book_songs.bookId
         WHERE original_book_songs.bookId = :bookId
         ORDER BY original_book_songs.no, songs.title COLLATE NOCASE
         """
     )
     fun observeOriginalSongsForBook(bookId: String): Flow<List<SongListItem>>
 
-    @Query("SELECT id, title, NULL AS bookNo FROM songs ORDER BY title COLLATE NOCASE")
+    @Query(
+        """
+        SELECT
+            songs.id,
+            songs.title,
+            books.name AS bookName,
+            book_songs.no AS bookNo,
+            NULL AS originalBookName,
+            NULL AS originalBookNo
+        FROM songs
+        LEFT JOIN book_songs ON songs.id = book_songs.songId
+        LEFT JOIN books ON books.id = book_songs.bookId
+        ORDER BY songs.title COLLATE NOCASE, books.name COLLATE NOCASE, book_songs.no
+        """
+    )
     fun observeAllSongs(): Flow<List<SongListItem>>
 
     @Query(
         """
-        SELECT id, title, NULL AS bookNo
+        SELECT
+            songs.id,
+            songs.title,
+            books.name AS bookName,
+            book_songs.no AS bookNo,
+            NULL AS originalBookName,
+            NULL AS originalBookNo
         FROM songs
-        WHERE title LIKE '%' || :query || '%'
-        ORDER BY title COLLATE NOCASE
+        LEFT JOIN book_songs ON songs.id = book_songs.songId
+        LEFT JOIN books ON books.id = book_songs.bookId
+        WHERE songs.title LIKE '%' || :query || '%'
+        ORDER BY songs.title COLLATE NOCASE, books.name COLLATE NOCASE, book_songs.no
         """
     )
     fun observeSearchSongs(query: String): Flow<List<SongListItem>>

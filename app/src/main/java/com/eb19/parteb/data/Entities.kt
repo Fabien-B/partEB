@@ -112,7 +112,10 @@ data class LibraryMetadataEntity(
 data class SongListItem(
     val id: String,
     val title: String,
+    val bookName: String?,
     val bookNo: Int?,
+    val originalBookName: String?,
+    val originalBookNo: Int?,
 )
 
 data class PartWithInstrument(

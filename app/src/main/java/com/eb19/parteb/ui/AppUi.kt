@@ -170,7 +170,7 @@ fun PartEbApp(repository: LibraryRepository) {
     var librarySelectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
     var librarySearchQuery by rememberSaveable { mutableStateOf("") }
     var libraryBookScrollOffset by rememberSaveable { mutableIntStateOf(0) }
-    var lastAutoOpenedSessionSongId by remember { mutableStateOf<String?>(null) }
+    var lastAutoOpenedSessionSongId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(session, displayName, selectedInstrumentId) {
         repository.syncLocalSessionParticipant(displayName, selectedInstrumentId)
     }
@@ -558,6 +558,7 @@ private fun LibraryScreen(
         ?: remember { mutableStateOf(emptyList()) }
     val bookHasChanges = selectedBook?.isProtected == true &&
         editedBookSongs.map { it.id } != originalBookSongs.map { it.id }
+    val showingOriginalBook = selectedBook?.isProtected == true && (viewOriginalBook || !bookHasChanges)
     LaunchedEffect(bookHasChanges, viewOriginalBook) {
         if (viewOriginalBook && !bookHasChanges) {
             viewOriginalBook = false
@@ -839,6 +840,7 @@ private fun LibraryScreen(
                             itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
                                 EditableSongRow(
                                     song = song,
+                                    title = songBookTitle(song, includeOriginalBook = !showingOriginalBook),
                                     canMoveUp = index > 0,
                                     canMoveDown = index < songs.lastIndex,
                                     onRemove = {
@@ -871,6 +873,11 @@ private fun LibraryScreen(
                             SongRow(
                                 repository = repository,
                                 song = song,
+                                title = if (tab == 0) {
+                                    songBookTitle(song, includeOriginalBook = !showingOriginalBook)
+                                } else {
+                                    songListTitle(song)
+                                },
                                 selectedInstrumentId = selectedInstrument,
                                 openSongDetail = openSongDetail,
                                 openPart = openPart,
@@ -965,6 +972,8 @@ private fun BookPicker(
     modifier: Modifier = Modifier,
     onSelect: (BookEntity) -> Unit,
 ) {
+    val originalBooks = books.filter { it.isProtected }
+    val customBooks = books.filterNot { it.isProtected }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -972,7 +981,21 @@ private fun BookPicker(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        books.forEach { book ->
+        originalBooks.forEach { book ->
+            FilterChip(
+                selected = book.id == selectedBook?.id,
+                onClick = { onSelect(book) },
+                label = { Text(book.name) },
+            )
+        }
+        if (originalBooks.isNotEmpty() && customBooks.isNotEmpty()) {
+            Text(
+                text = "|",
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        customBooks.forEach { book ->
             FilterChip(
                 selected = book.id == selectedBook?.id,
                 onClick = { onSelect(book) },
@@ -1030,6 +1053,13 @@ private fun AddSongToBookDialog(
             availableSongs.filter { it.title.contains(query, ignoreCase = true) }
         }
     }
+    fun setSongChecked(songId: String, checked: Boolean) {
+        selectedSongIds = if (checked) {
+            (selectedSongIds + songId).distinct()
+        } else {
+            selectedSongIds - songId
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ajouter des morceaux") },
@@ -1066,9 +1096,7 @@ private fun AddSongToBookDialog(
                         ) {
                             Checkbox(
                                 checked = song.id in selectedSongIds,
-                                onCheckedChange = { checked ->
-                                    selectedSongIds = if (checked) selectedSongIds + song.id else selectedSongIds - song.id
-                                },
+                                onCheckedChange = { checked -> setSongChecked(song.id, checked) },
                             )
                             Text(
                                 text = song.title,
@@ -1083,7 +1111,7 @@ private fun AddSongToBookDialog(
         confirmButton = {
             TextButton(
                 enabled = selectedSongIds.isNotEmpty(),
-                onClick = { onAdd(songs.map { it.id }.filter { it in selectedSongIds }) },
+                onClick = { onAdd(selectedSongIds) },
             ) {
                 Text("Ajouter")
             }
@@ -1437,6 +1465,7 @@ private fun PasswordField(
 private fun SongRow(
     repository: LibraryRepository,
     song: SongListItem,
+    title: String,
     selectedInstrumentId: String?,
     openSongDetail: (String) -> Unit,
     openPart: (String) -> Unit,
@@ -1457,7 +1486,7 @@ private fun SongRow(
         if (selectedParts.any { it.hasOverride }) "Version personnelle" else null,
     ).joinToString(" - ")
     ListRow(
-        title = listOfNotNull(song.bookNo?.toString(), song.title).joinToString("  "),
+        title = title,
         subtitle = subtitle,
         onClick = {
             if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
@@ -1473,6 +1502,7 @@ private fun SongRow(
 @Composable
 private fun EditableSongRow(
     song: SongListItem,
+    title: String,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onRemove: () -> Unit,
@@ -1494,7 +1524,7 @@ private fun EditableSongRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = listOfNotNull(song.bookNo?.toString(), song.title).joinToString("  "),
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -1933,6 +1963,9 @@ private fun PdfViewerScreen(
     val viewerSong by songId?.let { repository.song(it) }
         ?.collectAsStateWithLifecycle(initialValue = null)
         ?: remember { mutableStateOf(null) }
+    val viewerTitle = viewerSong?.title
+        ?.let { "$title - $it" }
+        ?: title
     LaunchedEffect(parts, partId) {
         currentPart = parts.firstOrNull { it.id == partId }
     }
@@ -2010,7 +2043,7 @@ private fun PdfViewerScreen(
         }
         if (controlsVisible) {
             TopAppBar(
-                title = { Text(title) },
+                title = { Text(viewerTitle) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.TopCenter),
@@ -2378,6 +2411,25 @@ private fun importMessage(summary: ImportSummary): String =
 
 private fun songTitle(songs: List<SongListItem>, songId: String?): String? =
     songId?.let { id -> songs.firstOrNull { it.id == id }?.title ?: id }
+
+private fun songListTitle(song: SongListItem): String =
+    song.bookName
+        ?.let { bookName -> song.bookNo?.let { "$it $bookName" } ?: bookName }
+        ?.let { "${song.title} - $it" }
+        ?: song.title
+
+private fun songBookTitle(song: SongListItem, includeOriginalBook: Boolean): String {
+    val indexedTitle = song.bookNo
+        ?.let { no ->
+            "$no. ${song.title}"
+        }
+        ?: song.title
+    if (!includeOriginalBook) return indexedTitle
+    val originalLabel = song.originalBookName
+        ?.let { bookName -> song.originalBookNo?.let { "$it $bookName" } ?: bookName }
+        ?: return indexedTitle
+    return "$indexedTitle - $originalLabel"
+}
 
 private fun instrumentName(instruments: List<InstrumentEntity>, instrumentId: String?): String? =
     instrumentId?.let { id -> instruments.firstOrNull { it.id == id }?.name ?: id }
