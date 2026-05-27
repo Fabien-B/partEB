@@ -1966,6 +1966,7 @@ private fun PdfViewerScreen(
     var preferOriginal by remember(partId) { mutableStateOf(false) }
     var reloadToken by remember(partId) { mutableIntStateOf(0) }
     var page by remember(partId) { mutableIntStateOf(0) }
+    var pageCount by remember(partId) { mutableIntStateOf(0) }
     var rotationDegrees by remember(partId) { mutableIntStateOf(0) }
     var controlsVisible by remember(partId) { mutableStateOf(true) }
     var overflowOpen by remember(partId) { mutableStateOf(false) }
@@ -2035,8 +2036,19 @@ private fun PdfViewerScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { controlsVisible = !controlsVisible })
+            .pointerInput(page, pageCount) {
+                detectTapGestures { offset ->
+                    if (pageCount > 1) {
+                        val sideWidth = size.width * 0.25f
+                        when {
+                            offset.x < sideWidth -> page = (page - 1).coerceAtLeast(0)
+                            offset.x > size.width - sideWidth -> page = (page + 1).coerceAtMost(pageCount - 1)
+                            else -> controlsVisible = !controlsVisible
+                        }
+                    } else {
+                        controlsVisible = !controlsVisible
+                    }
+                }
             },
     ) {
         when {
@@ -2049,6 +2061,7 @@ private fun PdfViewerScreen(
                     path = resolvedPath!!,
                     page = page,
                     setPage = { page = it },
+                    onPageCountChanged = { pageCount = it },
                     controlsVisible = controlsVisible,
                     rotationDegrees = rotationDegrees,
                     modifier = Modifier.fillMaxSize(),
@@ -2253,6 +2266,7 @@ private fun PdfPage(
     path: String,
     page: Int,
     setPage: (Int) -> Unit,
+    onPageCountChanged: (Int) -> Unit,
     controlsVisible: Boolean,
     rotationDegrees: Int,
     modifier: Modifier = Modifier,
@@ -2265,6 +2279,7 @@ private fun PdfPage(
     DisposableEffect(path) {
         val created = runCatching { PdfPageRenderer(File(path)) }.getOrNull()
         renderer = created
+        onPageCountChanged(created?.pageCount ?: 0)
         loadFailed = created == null
         onDispose { created?.close() }
     }
