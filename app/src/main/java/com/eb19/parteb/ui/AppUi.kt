@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -1988,6 +1989,34 @@ private fun PdfViewerScreen(
 
     LaunchedEffect(partId) {
         rotationDegrees = repository.getPartRotation(partId)
+    }
+    DisposableEffect(pageCount) {
+        PageTurnKeyHandler.onPageTurnKey = { keyCode ->
+            if (pageCount <= 1) {
+                false
+            } else {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_PAGE_UP,
+                    KeyEvent.KEYCODE_NAVIGATE_PREVIOUS,
+                    -> {
+                        page = (page - 1).coerceAtLeast(0)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_PAGE_DOWN,
+                    KeyEvent.KEYCODE_NAVIGATE_NEXT,
+                    -> {
+                        page = (page + 1).coerceAtMost(pageCount - 1)
+                        true
+                    }
+                    else -> false
+                }
+            }
+        }
+        onDispose {
+            PageTurnKeyHandler.onPageTurnKey = null
+        }
     }
 
     LaunchedEffect(partId, preferOriginal, reloadToken) {

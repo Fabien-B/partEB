@@ -3,10 +3,12 @@ package com.eb19.parteb
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.eb19.parteb.ui.theme.PartEBTheme
+import com.eb19.parteb.ui.PageTurnKeyHandler
 import com.eb19.parteb.ui.PartEbApp
 
 class MainActivity : ComponentActivity() {
@@ -25,5 +27,12 @@ class MainActivity : ComponentActivity() {
                 PartEbApp(container.repository)
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && PageTurnKeyHandler.onPageTurnKey?.invoke(event.keyCode) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
