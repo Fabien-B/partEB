@@ -841,6 +841,7 @@ private fun LibraryScreen(
                                 EditableSongRow(
                                     song = song,
                                     title = songBookTitle(song, includeOriginalBook = !showingOriginalBook),
+                                    isSessionSong = song.id == session?.currentSongId,
                                     canMoveUp = index > 0,
                                     canMoveDown = index < songs.lastIndex,
                                     onRemove = {
@@ -1488,6 +1489,7 @@ private fun SongRow(
     ListRow(
         title = title,
         subtitle = subtitle,
+        selected = isSessionSong,
         onClick = {
             if (defaultPart != null) openPart(defaultPart.id) else openSongDetail(song.id)
         },
@@ -1503,6 +1505,7 @@ private fun SongRow(
 private fun EditableSongRow(
     song: SongListItem,
     title: String,
+    isSessionSong: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onRemove: () -> Unit,
@@ -1513,7 +1516,18 @@ private fun EditableSongRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSessionSong) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+            contentColor = if (isSessionSong) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        ),
         border = CardDefaults.outlinedCardBorder(),
     ) {
         Row(
