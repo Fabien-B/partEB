@@ -151,6 +151,7 @@ private object Routes {
     const val Missing = "missing-parts"
     const val Session = "session"
     const val Settings = "settings"
+    const val About = "about"
     const val Song = "song/{songId}"
     const val Viewer = "viewer/{partId}"
 
@@ -261,6 +262,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         openMissing = { nav.navigate(Routes.Missing) },
                         syncToSessionSong = ::syncToSessionSong,
                         openSettings = { nav.navigate(Routes.Settings) },
+                        openAbout = { nav.navigate(Routes.About) },
                     )
                 }
                 composable(Routes.Session) {
@@ -299,6 +301,9 @@ fun PartEbApp(repository: LibraryRepository) {
                 }
                 composable(Routes.Settings) {
                     SettingsScreen(repository, snackbar) { nav.popBackStack() }
+                }
+                composable(Routes.About) {
+                    AboutScreen { nav.popBackStack() }
                 }
             }
             importProgress?.let {
@@ -489,6 +494,7 @@ private fun LibraryScreen(
     openMissing: () -> Unit,
     syncToSessionSong: () -> Unit,
     openSettings: () -> Unit,
+    openAbout: () -> Unit,
 ) {
     val books by repository.books.collectAsStateWithLifecycle(initialValue = emptyList())
     val session by repository.session.collectAsStateWithLifecycle()
@@ -606,6 +612,14 @@ private fun LibraryScreen(
                     onClick = {
                         scope.launch { drawerState.close() }
                         openSettings()
+                    },
+                )
+                NavigationDrawerItem(
+                    label = { Text("À propos") },
+                    selected = false,
+                    onClick = {
+                        scope.launch { drawerState.close() }
+                        openAbout()
                     },
                 )
                 Spacer(Modifier.weight(1f))
@@ -1566,6 +1580,7 @@ private fun SongScreen(
     openPart: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val session by repository.session.collectAsStateWithLifecycle()
     val song by repository.song(songId).collectAsStateWithLifecycle(initialValue = null)
     val parts by repository.partsForSong(songId).collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1939,6 +1954,41 @@ private fun SettingsScreen(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AboutScreen(goBack: () -> Unit) {
+    val context = LocalContext.current
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "-"
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("À propos") },
+                navigationIcon = {
+                    IconButton(onClick = goBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("PartEB", style = MaterialTheme.typography.headlineSmall)
+            Text("Version $versionName")
+            HorizontalDivider()
+            Text("Cette application a été développée par Fabien Bonneval pour l'Étincelle Branceillaise.")
+        }
     }
 }
 
