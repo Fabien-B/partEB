@@ -25,6 +25,7 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import org.json.JSONArray
 import org.json.JSONObject
 
 class ImportException(message: String) : IllegalArgumentException(message)
@@ -40,16 +41,36 @@ class LibraryImporter(
         val manifestFile = staged["manifest.json"] ?: throw ImportException("manifest.json is missing")
         progress(ImportProgress("Parsing manifest"))
         val manifest = parseManifest(manifestFile.readText())
+        return importParsedManifest(manifest, staged)
+    }
+
+    suspend fun importManifestJson(text: String): ImportSummary {
+        progress(ImportProgress("Parsing manifest"))
+        return importParsedManifest(parseManifest(text), emptyMap())
+    }
+
+    private suspend fun importParsedManifest(
+        manifest: ParsedManifest,
+        staged: Map<String, File>,
+    ): ImportSummary {
         val importDir = File(context.filesDir, "pdfs_import_${UUID.randomUUID()}").also { it.mkdirs() }
         val packagedParts = mutableListOf<PackagedPart>()
         val pdfFiles = mutableListOf<PdfFileEntity>()
         val finalParts = mutableListOf<PartEntity>()
+        var fallbackPdfs = 0
 
         for ((index, part) in manifest.parts.withIndex()) {
             progress(ImportProgress("Validating PDFs", index, manifest.parts.size))
             val stagedPdf = staged["pdfs/${part.pdfArchivePath}"]
             if (stagedPdf == null) {
-                finalParts += part.toEntity(pdfFileId = null, pageCount = null, isAvailable = false)
+                val fallback = fallbackPdfFor(part, importDir)
+                if (fallback != null) {
+                    pdfFiles += fallback.pdf
+                    finalParts += fallback.part
+                    fallbackPdfs += 1
+                } else {
+                    finalParts += part.toEntity(pdfFileId = null, pageCount = null, isAvailable = false)
+                }
                 continue
             }
             val actualSha = sha256(stagedPdf)
@@ -85,13 +106,65 @@ class LibraryImporter(
         )
         cleanupOldPdfStorage(keepDir = importDir)
         progress(ImportProgress("Library imported", 1, 1))
+        val message = if (fallbackPdfs > 0) {
+            "Library imported ($fallbackPdfs fallback PDF(s) kept)"
+        } else {
+            "Library imported"
+        }
         return ImportSummary(
             songs = manifest.songs.size,
             parts = finalParts.size,
             pdfsImported = pdfFiles.size,
             unavailableParts = finalParts.count { !it.isAvailable },
-            message = "Library imported",
+            message = message,
         )
+    }
+
+    suspend fun exportManifestJson(): String {
+        val metadata = dao.getMetadata() ?: throw ImportException("No catalog to export")
+        val booksById = dao.getAllBooks().associateBy { it.id }
+        val originalBookSongsBySong = dao.getAllOriginalBookSongs().groupBy { it.songId }
+        val partsBySong = dao.getAllParts().groupBy { it.songId }
+        val songs = JSONArray()
+        dao.getAllSongs().forEach { song ->
+            val songJson = JSONObject()
+                .put("id", song.id)
+                .put("title", song.title)
+            songJson.put(
+                "books",
+                JSONArray().also { array ->
+                    originalBookSongsBySong[song.id].orEmpty()
+                        .sortedWith(compareBy<OriginalBookSongEntity> { it.no }.thenBy { it.bookId })
+                        .forEach { bookSong ->
+                            val book = booksById[bookSong.bookId] ?: return@forEach
+                            array.put(
+                                JSONObject()
+                                    .put("bookname", book.name)
+                                    .put("no", bookSong.no),
+                            )
+                        }
+                },
+            )
+            songJson.put(
+                "parts",
+                JSONArray().also { array ->
+                    partsBySong[song.id].orEmpty().forEach { part ->
+                        val partJson = JSONObject()
+                            .put("instrument", part.instrumentName)
+                            .put("pdf", part.pdfArchivePath)
+                            .put("sha256", part.expectedSha256)
+                        part.voice?.let { partJson.put("voice", it) }
+                        array.put(partJson)
+                    }
+                },
+            )
+            songs.put(songJson)
+        }
+        return JSONObject()
+            .put("version", metadata.version)
+            .put("date", metadata.date)
+            .put("songs", songs)
+            .toString()
     }
 
     suspend fun importMissingPdfs(uri: Uri): ImportSummary {
@@ -132,10 +205,13 @@ class LibraryImporter(
         bytes: ByteArray,
     ): ImportSummary {
         val part = dao.getPart(partId) ?: throw ImportException("Matching part is missing")
-        if (part.isAvailable) return ImportSummary(message = "PDF already installed")
         if (part.pdfArchivePath != archivePath) throw ImportException("PDF path does not match this part")
         if (!part.expectedSha256.equals(expectedSha256, ignoreCase = true)) {
             throw ImportException("PDF hash does not match this part")
+        }
+        val currentPdf = part.pdfFileId?.let { dao.getPdfFile(it) }
+        if (currentPdf?.sha256?.equals(part.expectedSha256, ignoreCase = true) == true) {
+            return ImportSummary(message = "PDF already installed")
         }
 
         progress(ImportProgress("Receiving PDF"))
@@ -276,6 +352,25 @@ class LibraryImporter(
         return target
     }
 
+    private suspend fun fallbackPdfFor(part: ParsedPart, importDir: File): FallbackPdf? {
+        val previousPart = dao.getPart(part.id()) ?: return null
+        val previousPdf = previousPart.pdfFileId?.let { dao.getPdfFile(it) } ?: return null
+        val previousFile = File(previousPdf.localPath).takeIf { it.isFile } ?: return null
+        val stored = copyPdfToInternal(previousFile, importDir)
+        val pdf = previousPdf.copy(
+            archivePath = part.pdfArchivePath,
+            localPath = stored.absolutePath,
+        )
+        return FallbackPdf(
+            pdf = pdf,
+            part = part.toEntity(
+                pdfFileId = pdf.id,
+                pageCount = previousPart.pageCount ?: pageCount(stored),
+                isAvailable = true,
+            ),
+        )
+    }
+
     private fun cleanupOldPdfStorage(keepDir: File) {
         context.filesDir.listFiles()
             ?.filter { it.isDirectory && (it.name == "pdfs" || it.name.startsWith("pdfs_import_")) && it != keepDir }
@@ -318,6 +413,11 @@ class LibraryImporter(
         val pageCount: Int?,
     )
 
+    private data class FallbackPdf(
+        val pdf: PdfFileEntity,
+        val part: PartEntity,
+    )
+
     private data class ParsedPart(
         val songId: String,
         val instrumentId: String,
@@ -326,9 +426,11 @@ class LibraryImporter(
         val pdfArchivePath: String,
         val sha256: String,
     ) {
+        fun id(): String = partId(songId, instrumentName, voice, pdfArchivePath)
+
         fun toEntity(pdfFileId: String?, pageCount: Int?, isAvailable: Boolean): PartEntity =
             PartEntity(
-                id = partId(songId, instrumentName, voice, pdfArchivePath),
+                id = id(),
                 songId = songId,
                 instrumentId = instrumentId,
                 instrumentName = instrumentName,

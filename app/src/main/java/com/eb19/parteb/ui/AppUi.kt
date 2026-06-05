@@ -217,7 +217,14 @@ fun PartEbApp(repository: LibraryRepository) {
         session?.currentSongId?.let { openChangedSessionSong(it) }
     }
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+            )
+        },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
         Box(Modifier.padding(padding)) {
@@ -261,6 +268,7 @@ fun PartEbApp(repository: LibraryRepository) {
                         openPart = ::openPart,
                         openMissing = { nav.navigate(Routes.Missing) },
                         syncToSessionSong = ::syncToSessionSong,
+                        snackbar = snackbar,
                         openSettings = { nav.navigate(Routes.Settings) },
                         openAbout = { nav.navigate(Routes.About) },
                     )
@@ -493,11 +501,13 @@ private fun LibraryScreen(
     openPart: (String) -> Unit,
     openMissing: () -> Unit,
     syncToSessionSong: () -> Unit,
+    snackbar: SnackbarHostState,
     openSettings: () -> Unit,
     openAbout: () -> Unit,
 ) {
     val books by repository.books.collectAsStateWithLifecycle(initialValue = emptyList())
     val session by repository.session.collectAsStateWithLifecycle()
+    val metadata by repository.metadata.collectAsStateWithLifecycle(initialValue = null)
     val localSongId by repository.localSongId.collectAsStateWithLifecycle()
     val allSongs by repository.allSongs().collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedInstrument by repository.selectedInstrumentId.collectAsStateWithLifecycle(initialValue = null)
@@ -522,6 +532,7 @@ private fun LibraryScreen(
     var bookFabMenuOpen by remember { mutableStateOf(false) }
     var bookEditMode by rememberSaveable(selectedBookId) { mutableStateOf(false) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var catalogUpgradeSource by remember { mutableStateOf<com.eb19.parteb.data.SessionParticipant?>(null) }
     fun requestEditBook() {
         if (selectedBook?.isProtected == true) {
             confirmProtectedAdd = true
@@ -576,6 +587,46 @@ private fun LibraryScreen(
             nowMs = System.currentTimeMillis()
             delay(5_000)
         }
+    }
+    LaunchedEffect(repository) {
+        repository.catalogUpgradeEvents.collect { event ->
+            when (event) {
+                is com.eb19.parteb.data.CatalogUpgradeEvent.Imported -> {
+                    snackbar.showSnackbar(importMessage(event.summary))
+                }
+                is com.eb19.parteb.data.CatalogUpgradeEvent.Failed -> {
+                    snackbar.showSnackbar(event.message)
+                }
+            }
+        }
+    }
+    catalogUpgradeSource?.let { participant ->
+        AlertDialog(
+            onDismissRequest = { catalogUpgradeSource = null },
+            title = { Text("Mettre a jour le catalogue") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Source: ${participant.displayName}")
+                    Text("Version locale: ${formatCatalogVersion(metadata?.version, metadata?.date)}")
+                    Text("Version distante: ${formatCatalogVersion(participant.catalogVersion, participant.catalogDate)}")
+                    Text("Les PDF deja installes resteront utilisables. Les parties modifiees seront marquees a synchroniser.")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        repository.requestCatalogUpgrade(participant.id)
+                        catalogUpgradeSource = null
+                        scope.launch { snackbar.showSnackbar("Catalogue demande a ${participant.displayName}") }
+                    },
+                ) {
+                    Text("Mettre a jour")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { catalogUpgradeSource = null }) { Text("Annuler") }
+            },
+        )
     }
 
     ModalNavigationDrawer(
@@ -661,6 +712,7 @@ private fun LibraryScreen(
                                 Text(
                                     listOfNotNull(
                                         if (participant.isMaster) "Chef" else "Musicien",
+                                        participant.catalogVersion?.let { "catalogue ${formatCatalogVersion(it, participant.catalogDate)}" },
                                         "vu il y a ${formatElapsed(unseenMs)}",
                                     ).joinToString(" - "),
                                     style = MaterialTheme.typography.bodySmall,
@@ -674,6 +726,11 @@ private fun LibraryScreen(
                                     contentDescription = "Morceau de session reçu",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
+                            }
+                            if (!isMe && participant.catalogVersion != null) {
+                                IconButton(onClick = { catalogUpgradeSource = participant }) {
+                                    Icon(Icons.Filled.FileDownload, contentDescription = "Mettre a jour depuis cet utilisateur")
+                                }
                             }
                         }
                     }
@@ -1490,10 +1547,12 @@ private fun SongRow(
 ) {
     val parts by repository.partsForSong(song.id).collectAsStateWithLifecycle(initialValue = emptyList())
     val selectedParts = parts.filter { it.instrumentId == selectedInstrumentId }
-    val defaultPart = selectedParts.firstOrNull { it.isAvailable }
+    val defaultPart = selectedParts.firstOrNull { it.isAvailable && !it.isOutdated }
+        ?: selectedParts.firstOrNull { it.isAvailable }
     val status = when {
         selectedInstrumentId == null -> "No instrument selected"
         selectedParts.isEmpty() -> "No part for selected instrument"
+        selectedParts.any { it.isAvailable && it.isOutdated } -> "A synchroniser"
         selectedParts.any { it.isAvailable } -> null
         else -> "Indisponible"
     }
@@ -1635,6 +1694,7 @@ private fun PartRow(
 ) {
     val subtitle = listOfNotNull(
         if (part.isAvailable) null else "Indisponible",
+        if (part.isOutdated) "A synchroniser" else null,
         if (part.hasOverride) "Version personnelle" else null,
     ).joinToString(" - ")
     ListRow(
@@ -1677,7 +1737,7 @@ private fun MissingPartsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Parties manquantes") },
+                title = { Text("Parties a synchroniser") },
                 navigationIcon = {
                     IconButton(onClick = goBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour")
@@ -1729,13 +1789,13 @@ private fun MissingPartsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Aucune partie manquante", style = MaterialTheme.typography.headlineSmall)
+                        Text("Aucune partie a synchroniser", style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (selectedFilterInstrument == null) {
-                                "Every installed instrument has its PDFs."
+                                "Every installed instrument has current PDFs."
                             } else {
-                                "${selectedFilterInstrument.name} has all its PDFs."
+                                "${selectedFilterInstrument.name} has current PDFs."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -1746,7 +1806,10 @@ private fun MissingPartsScreen(
                     items(parts) { part ->
                         ListRow(
                             title = "${part.instrumentName} - ${displayVoice(part.voice)}",
-                            subtitle = part.pdfArchivePath,
+                            subtitle = listOfNotNull(
+                                if (part.isOutdated) "Ancienne version disponible" else "PDF manquant",
+                                part.pdfArchivePath,
+                            ).joinToString(" - "),
                             onClick = { requestMissingPdf(part) },
                             enabled = activeSession != null,
                             trailing = {
@@ -2515,6 +2578,13 @@ private fun ListRow(
 private fun importMessage(summary: ImportSummary): String =
     summary.message.ifBlank {
         "${summary.songs} song(s), ${summary.pdfsImported} PDF(s), ${summary.unavailableParts} missing"
+    }
+
+private fun formatCatalogVersion(version: Int?, date: String?): String =
+    if (version == null) {
+        "inconnue"
+    } else {
+        listOfNotNull("v$version", date?.takeIf { it.isNotBlank() }).joinToString(" - ")
     }
 
 private fun songTitle(songs: List<SongListItem>, songId: String?): String? =

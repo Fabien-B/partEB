@@ -1,6 +1,7 @@
 package com.eb19.parteb.session
 
 import android.content.Context
+import android.util.Log
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import com.eb19.parteb.data.SessionConnectionState
@@ -34,6 +35,9 @@ class LanSessionManager(
     private val onOpenSong: (String) -> Unit,
     private val onMissingPdfRequest: suspend (LanMissingPdfRequest) -> ByteArray?,
     private val onMissingPdfReceived: suspend (LanMissingPdfFile) -> Boolean,
+    private val onCatalogRequest: suspend () -> String?,
+    private val onCatalogReceived: suspend (LanCatalogFile) -> Boolean,
+    private val onCatalogError: (sourceDeviceId: String, message: String) -> Unit,
 ) : Closeable {
     private val appContext = context.applicationContext
     private val nsd = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -57,6 +61,8 @@ class LanSessionManager(
     private var latestInstrumentId: String? = null
     private var latestLocalSongId: String? = null
     private var latestRole = SessionRole.Musician
+    private var latestCatalogVersion: Int? = null
+    private var latestCatalogDate: String? = null
 
     fun startDiscovery() {
         if (discoveryListener != null) return
@@ -220,13 +226,6 @@ class LanSessionManager(
                     participants = participants.filterNot { it.deviceId == deviceId } + localParticipant(),
                 )
             }
-            broadcast(
-                "command.open_song",
-                JSONObject()
-                    .put("songId", sessionSongId)
-                    .put("sourceDeviceId", deviceId)
-                    .put("revision", state?.revision ?: 0L),
-            )
             onOpenSong(sessionSongId)
         } else {
             state = state?.let { current ->
@@ -237,6 +236,7 @@ class LanSessionManager(
     }
 
     fun setSessionSong(songId: String) {
+        Log.d(TAG, "Set session song $songId")
         applySessionSong(songId, sourceDeviceId = deviceId, openLocally = true)
     }
 
@@ -254,6 +254,50 @@ class LanSessionManager(
             .put("targetDeviceId", deviceId)
         rememberMessage(requestId)
         scope.launch { handleMissingPdfRequest(deviceId, requestId, payload) }
+    }
+
+    fun requestCatalog(targetDeviceId: String): Boolean {
+        val discoveredTarget = _discoveredSessions.value.firstOrNull {
+            it.coordinatorId == targetDeviceId && it.sessionId == state?.sessionId
+        }
+        val hasTargetPeer = synchronized(peers) { peers.containsKey(targetDeviceId) }
+        Log.d(
+            TAG,
+            "Catalog request target=$targetDeviceId hasPeer=$hasTargetPeer hasDiscovery=${discoveredTarget != null}",
+        )
+        if (!hasTargetPeer && discoveredTarget == null) return false
+        val requestId = newRequestId()
+        val payload = JSONObject()
+            .put("targetDeviceId", targetDeviceId)
+            .put("requesterDeviceId", deviceId)
+        rememberMessage(requestId)
+        val message = LanMessage(
+            type = "catalog.request",
+            sessionId = state?.sessionId,
+            deviceId = deviceId,
+            requestId = requestId,
+            payload = payload,
+        )
+        if (hasTargetPeer) {
+            Log.d(TAG, "Requesting catalog from $targetDeviceId via existing peers=${synchronized(peers) { peers.keys.joinToString() }}")
+            broadcast("catalog.request", payload, requestId)
+        }
+        if (discoveredTarget != null) {
+            connectToPeer(discoveredTarget, forceReconnect = true) { connection ->
+                Log.d(TAG, "Requesting catalog from $targetDeviceId via fresh peer")
+                connection.send(message)
+            }
+        }
+        return true
+    }
+
+    fun updateCatalogMetadata(version: Int?, date: String?) {
+        latestCatalogVersion = version
+        latestCatalogDate = date
+        state = state?.let { current ->
+            current.copy(participants = current.participants.filterNot { it.deviceId == deviceId } + localParticipant())
+        }
+        publishState()
     }
 
     fun renameSession(name: String) {
@@ -306,6 +350,7 @@ class LanSessionManager(
             while (isActive) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: break
                 val connection = PeerConnection("", socket)
+                Log.d(TAG, "Accepted peer socket")
                 launch {
                     sendHello(connection)
                     readLoop(connection)
@@ -321,30 +366,41 @@ class LanSessionManager(
         }
     }
 
-    private fun connectToPeer(session: DiscoveredLanSession) {
+    private fun connectToPeer(
+        session: DiscoveredLanSession,
+        forceReconnect: Boolean = false,
+        afterConnect: (PeerConnection) -> Unit = {},
+    ) {
         if (session.coordinatorId.isBlank() || session.coordinatorId == deviceId) return
         val current = state ?: return
         if (session.sessionId != current.sessionId) return
         synchronized(peers) {
-            if (peers.containsKey(session.coordinatorId)) return
+            if (peers.containsKey(session.coordinatorId) && !forceReconnect) return
         }
         synchronized(connectingPeerIds) {
             if (!connectingPeerIds.add(session.coordinatorId)) return
         }
         scope.launch {
-            try {
-                val socket = runCatching { Socket(session.host, session.port) }.getOrNull()
-                    ?: run {
-                        removeDiscoveredPeer(session.sessionId, session.coordinatorId)
-                        return@launch
+            val connection = try {
+                runCatching { Socket(session.host, session.port) }.getOrNull()
+                    ?.let { socket ->
+                        PeerConnection(session.coordinatorId, socket).also { connection ->
+                            Log.d(TAG, "Connected to peer ${session.coordinatorId} at ${session.host}:${session.port}")
+                            registerPeer(session.coordinatorId, connection)
+                            sendHello(connection)
+                            afterConnect(connection)
+                        }
                     }
-                val connection = PeerConnection(session.coordinatorId, socket)
-                registerPeer(session.coordinatorId, connection)
-                sendHello(connection)
-                readLoop(connection)
             } finally {
-                synchronized(connectingPeerIds) { connectingPeerIds.remove(session.coordinatorId) }
+                synchronized(connectingPeerIds) {
+                    connectingPeerIds.remove(session.coordinatorId)
+                }
             }
+            if (connection == null) {
+                removeDiscoveredPeer(session.sessionId, session.coordinatorId)
+                return@launch
+            }
+            readLoop(connection)
         }
     }
 
@@ -387,6 +443,9 @@ class LanSessionManager(
             connection.deviceId = message.deviceId
             registerPeer(message.deviceId, connection)
         }
+        if (message.type.startsWith("catalog.")) {
+            Log.d(TAG, "Handling ${message.type} from ${message.deviceId}")
+        }
         when (message.type) {
             "hello", "join" -> {
                 message.payload.optJSONObject("state")?.let { receiveState(it) }
@@ -404,6 +463,7 @@ class LanSessionManager(
             }
             "command.open_song" -> {
                 val songId = message.payload.getString("songId")
+                Log.d(TAG, "Received open song $songId from ${message.deviceId}")
                 applyRemoteSessionSong(
                     songId = songId,
                     sourceDeviceId = message.payload.optString("sourceDeviceId", message.deviceId),
@@ -413,6 +473,9 @@ class LanSessionManager(
             }
             "pdf.request" -> handleMissingPdfRequest(message.deviceId, message.requestId, message.payload)
             "pdf.file" -> handleMissingPdfFile(message.payload, message)
+            "catalog.request" -> handleCatalogRequest(message.deviceId, message.requestId, message.payload)
+            "catalog.file" -> handleCatalogFile(message.payload, message)
+            "catalog.error" -> handleCatalogError(message.payload, message)
             "session.ended" -> leaveSession()
             "ping" -> {
                 touchRemoteParticipant(message.deviceId)
@@ -448,6 +511,8 @@ class LanSessionManager(
             localSongId = message.payload.optNullableString("localSongId"),
             role = if (message.payload.optString("role") == "master") SessionRole.Master else SessionRole.Musician,
             lastSeenMs = message.payload.optLong("lastSeenMs", now()),
+            catalogVersion = message.payload.optNullableInt("catalogVersion"),
+            catalogDate = message.payload.optNullableString("catalogDate"),
         )
         val sessionSongId = message.payload.optNullableString("sessionSongId")
         mergeParticipant(participant, sessionSongId)
@@ -514,6 +579,65 @@ class LanSessionManager(
         }
     }
 
+    private suspend fun handleCatalogRequest(requesterDeviceId: String, requestId: String?, payload: JSONObject) {
+        val targetDeviceId = payload.getString("targetDeviceId")
+        if (targetDeviceId != deviceId) {
+            broadcastExcept("catalog.request", payload, excludedDeviceId = requesterDeviceId, requestId = requestId)
+            return
+        }
+        Log.d(TAG, "Received catalog request from $requesterDeviceId")
+        val requester = payload.optString("requesterDeviceId", requesterDeviceId)
+        val manifest = onCatalogRequest()
+        if (manifest == null) {
+            Log.d(TAG, "Catalog export unavailable")
+            broadcast(
+                "catalog.error",
+                JSONObject()
+                    .put("targetDeviceId", requester)
+                    .put("sourceDeviceId", deviceId)
+                    .put("message", "Catalogue indisponible"),
+                requestId = newRequestId(),
+            )
+            return
+        }
+        val response = JSONObject()
+            .put("targetDeviceId", requester)
+            .put("sourceDeviceId", deviceId)
+            .put("version", latestCatalogVersion ?: 0)
+            .put("date", latestCatalogDate.orEmpty())
+            .put("manifestBase64", Base64.getEncoder().encodeToString(manifest.toByteArray(Charsets.UTF_8)))
+        Log.d(TAG, "Sending catalog to $requester")
+        broadcast("catalog.file", response, requestId = newRequestId())
+    }
+
+    private suspend fun handleCatalogFile(payload: JSONObject, originalMessage: LanMessage? = null) {
+        val targetDeviceId = payload.getString("targetDeviceId")
+        if (targetDeviceId != deviceId) {
+            originalMessage?.let { forward(it) }
+            return
+        }
+        val file = LanCatalogFile(
+            sourceDeviceId = payload.getString("sourceDeviceId"),
+            version = payload.optInt("version", 0),
+            date = payload.optString("date"),
+            manifestJson = Base64.getDecoder().decode(payload.getString("manifestBase64")).toString(Charsets.UTF_8),
+        )
+        Log.d(TAG, "Received catalog from ${file.sourceDeviceId}")
+        onCatalogReceived(file)
+    }
+
+    private fun handleCatalogError(payload: JSONObject, originalMessage: LanMessage? = null) {
+        val targetDeviceId = payload.getString("targetDeviceId")
+        if (targetDeviceId != deviceId) {
+            originalMessage?.let { forward(it) }
+            return
+        }
+        onCatalogError(
+            payload.getString("sourceDeviceId"),
+            payload.optString("message", "Echec de la mise a jour du catalogue"),
+        )
+    }
+
     private fun applySessionSong(songId: String, sourceDeviceId: String, openLocally: Boolean) {
         mutateState {
             copy(
@@ -528,6 +652,7 @@ class LanSessionManager(
                 },
             )
         }
+        Log.d(TAG, "Broadcast open song $songId to ${synchronized(peers) { peers.size }} peer(s)")
         broadcast(
             "command.open_song",
             JSONObject()
@@ -540,7 +665,7 @@ class LanSessionManager(
 
     private fun applyRemoteSessionSong(songId: String, sourceDeviceId: String, revision: Long) {
         val current = state ?: return
-        if (revision > 0L && revision < current.revision) return
+        if (revision > 0L && revision < current.revision && songId == current.currentSongId) return
         state = current.copy(
             revision = maxOf(current.revision, revision),
             currentSongId = songId,
@@ -584,6 +709,11 @@ class LanSessionManager(
         }
         state = next
         publishState(broadcast = current == null || next != current)
+        val nextSong = next.currentSongId
+        if (nextSong != null && nextSong != current?.currentSongId) {
+            Log.d(TAG, "Opening song $nextSong from received state")
+            onOpenSong(nextSong)
+        }
     }
 
     private fun handleResolvedSession(session: DiscoveredLanSession) {
@@ -617,7 +747,9 @@ class LanSessionManager(
                     .put("state", current.toJson())
                     .put("displayName", latestDisplayName)
                     .putNullable("instrumentId", latestInstrumentId)
-                    .putNullable("localSongId", latestLocalSongId),
+                    .putNullable("localSongId", latestLocalSongId)
+                    .putNullable("catalogVersion", latestCatalogVersion)
+                    .putNullable("catalogDate", latestCatalogDate),
             ),
         )
     }
@@ -670,11 +802,12 @@ class LanSessionManager(
             old?.takeIf { it !== connection }
         }
         previous?.close()
+        Log.d(TAG, "Registered peer $peerId peers=${synchronized(peers) { peers.keys.joinToString() }}")
         publishState(broadcast = false)
     }
 
     private fun mergeStates(current: LanSessionState, incoming: LanSessionState): LanSessionState {
-        val winner = if (incoming.revision > current.revision) incoming else current
+        val winner = if (incoming.revision >= current.revision) incoming else current
         val participants = (current.participants + incoming.participants)
             .groupBy { it.deviceId }
             .map { (_, entries) -> entries.maxBy { it.lastSeenMs } }
@@ -744,6 +877,8 @@ class LanSessionManager(
             localSongId = latestLocalSongId,
             role = latestRole,
             lastSeenMs = now(),
+            catalogVersion = latestCatalogVersion,
+            catalogDate = latestCatalogDate,
         )
 
     private fun advertise(state: LanSessionState, port: Int) {
@@ -794,6 +929,7 @@ class LanSessionManager(
     private fun now(): Long = System.currentTimeMillis()
 
     private companion object {
+        const val TAG = "PartEbLanSession"
         const val HEARTBEAT_INTERVAL_MS = 15_000L
         const val MIN_LAST_SEEN_UPDATE_MS = 5_000L
     }

@@ -129,6 +129,7 @@ data class PartWithInstrument(
     val pdfFileId: String?,
     val pageCount: Int?,
     val isAvailable: Boolean,
+    val isOutdated: Boolean,
     val hasOverride: Boolean,
 )
 

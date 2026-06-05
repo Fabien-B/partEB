@@ -5,6 +5,7 @@ import android.net.Uri
 import com.eb19.parteb.domain.slugId
 import com.eb19.parteb.importer.LibraryImporter
 import com.eb19.parteb.session.DiscoveredLanSession
+import com.eb19.parteb.session.LanCatalogFile
 import com.eb19.parteb.session.LanSessionManager
 import com.eb19.parteb.session.LanMissingPdfFile
 import com.eb19.parteb.session.LanMissingPdfRequest
@@ -39,10 +40,14 @@ class LibraryRepository(
     private val _localSongId = MutableStateFlow<String?>(null)
     private val _discoveredSessions = MutableStateFlow<List<DiscoveredLanSession>>(emptyList())
     private val _remoteOpenSong = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    private val _catalogUpgradeEvents = MutableSharedFlow<CatalogUpgradeEvent>(extraBufferCapacity = 8)
     @Volatile
     private var localSessionRole = SessionRole.Musician
     private var pendingSessionSongId: String? = null
     private var automaticLanRoomJob: Job? = null
+    private val pendingCatalogUpgrades = mutableSetOf<String>()
+    @Volatile
+    private var latestMetadata: LibraryMetadataEntity? = null
     private var lan: LanSessionManager? = null
 
     val songCount: Flow<Int> = dao.observeSongCount()
@@ -57,6 +62,7 @@ class LibraryRepository(
     val localSongId: StateFlow<String?> = _localSongId
     val discoveredSessions: StateFlow<List<DiscoveredLanSession>> = _discoveredSessions
     val remoteOpenSong: SharedFlow<String> = _remoteOpenSong
+    val catalogUpgradeEvents: SharedFlow<CatalogUpgradeEvent> = _catalogUpgradeEvents
 
     init {
         scope.launch {
@@ -78,8 +84,17 @@ class LibraryRepository(
                 onOpenSong = ::openSessionSongFromCommand,
                 onMissingPdfRequest = ::readPdfForLanRequest,
                 onMissingPdfReceived = ::importLanMissingPdf,
+                onCatalogRequest = ::exportLanCatalogManifest,
+                onCatalogReceived = ::importLanCatalogManifest,
+                onCatalogError = ::handleLanCatalogError,
             )
             lan = manager
+            launch {
+                dao.observeMetadata().collect { metadata ->
+                    latestMetadata = metadata
+                    manager.updateCatalogMetadata(metadata?.version, metadata?.date)
+                }
+            }
             profileStore.getRememberedLanSession()
                 ?.let { runCatching { LanSessionState.fromJson(JSONObject(it)) }.getOrNull() }
                 ?.takeIf { it.sessionId == DEFAULT_LAN_ROOM_ID }
@@ -127,6 +142,8 @@ class LibraryRepository(
                 instrumentId = instrumentId,
                 localSongId = _localSongId.value,
                 isMaster = session.role == SessionRole.Master,
+                catalogVersion = latestMetadata?.version,
+                catalogDate = latestMetadata?.date,
             )
             if (next == this) this else next
         }
@@ -140,6 +157,23 @@ class LibraryRepository(
             isMaster = localSessionRole == SessionRole.Master,
             sessionSongId = requestedSessionSongId,
         )
+    }
+
+    fun requestCatalogUpgrade(sourceDeviceId: String) {
+        synchronized(pendingCatalogUpgrades) { pendingCatalogUpgrades.add(sourceDeviceId) }
+        val sent = lan?.requestCatalog(sourceDeviceId) == true
+        if (!sent) {
+            synchronized(pendingCatalogUpgrades) { pendingCatalogUpgrades.remove(sourceDeviceId) }
+            _catalogUpgradeEvents.tryEmit(CatalogUpgradeEvent.Failed(sourceDeviceId, "Aucun pair LAN connecte"))
+            return
+        }
+        scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            val timedOut = synchronized(pendingCatalogUpgrades) { pendingCatalogUpgrades.remove(sourceDeviceId) }
+            if (timedOut) {
+                _catalogUpgradeEvents.emit(CatalogUpgradeEvent.Failed(sourceDeviceId, "Aucune reponse recue"))
+            }
+        }
     }
 
     fun createSession(name: String, password: String, displayName: String, instrumentId: String?) {
@@ -231,6 +265,8 @@ class LibraryRepository(
                     localSongId = _localSongId.value,
                     isMaster = localSessionRole == SessionRole.Master,
                     lastSeenMs = System.currentTimeMillis(),
+                    catalogVersion = latestMetadata?.version,
+                    catalogDate = latestMetadata?.date,
                 ),
             ),
         )
@@ -321,9 +357,10 @@ class LibraryRepository(
 
     suspend fun defaultPartForSong(songId: String, instrumentId: String?): String? =
         withContext(Dispatchers.IO) {
-            dao.getPartsForSong(songId)
+            val parts = dao.getPartsForSong(songId)
                 .filter { instrumentId == null || it.instrumentId == instrumentId }
-                .firstOrNull { it.isAvailable }
+            (parts.firstOrNull { it.isAvailable && !it.isOutdated }
+                ?: parts.firstOrNull { it.isAvailable })
                 ?.id
         }
 
@@ -421,6 +458,41 @@ class LibraryRepository(
             }
         }.isSuccess
 
+    private suspend fun exportLanCatalogManifest(): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                LibraryImporter(context, dao) { _importProgress.value = it }.exportManifestJson()
+            }.getOrNull()
+        }
+
+    private suspend fun importLanCatalogManifest(file: LanCatalogFile): Boolean {
+        synchronized(pendingCatalogUpgrades) { pendingCatalogUpgrades.remove(file.sourceDeviceId) }
+        val result = runCatching {
+            runImport {
+                LibraryImporter(context, dao) { _importProgress.value = it }
+                    .importManifestJson(file.manifestJson)
+            }
+        }
+        result
+            .onSuccess {
+                _catalogUpgradeEvents.emit(CatalogUpgradeEvent.Imported(file.sourceDeviceId, it))
+            }
+            .onFailure {
+                _catalogUpgradeEvents.emit(
+                    CatalogUpgradeEvent.Failed(
+                        file.sourceDeviceId,
+                        it.message ?: "Echec de la mise a jour du catalogue",
+                    ),
+                )
+            }
+        return result.isSuccess
+    }
+
+    private fun handleLanCatalogError(sourceDeviceId: String, message: String) {
+        synchronized(pendingCatalogUpgrades) { pendingCatalogUpgrades.remove(sourceDeviceId) }
+        _catalogUpgradeEvents.tryEmit(CatalogUpgradeEvent.Failed(sourceDeviceId, message))
+    }
+
     companion object {
         private const val DEFAULT_LAN_ROOM_ID = "parteb-default-lan-room-v1"
         private const val DEFAULT_LAN_ROOM_NAME = "PartEB LAN"
@@ -461,6 +533,8 @@ data class SessionParticipant(
     val localSongId: String?,
     val isMaster: Boolean,
     val lastSeenMs: Long = System.currentTimeMillis(),
+    val catalogVersion: Int? = null,
+    val catalogDate: String? = null,
 )
 
 data class ImportSummary(
@@ -478,4 +552,9 @@ data class ImportProgress(
 ) {
     val fraction: Float?
         get() = if (total > 0) completed.toFloat() / total.toFloat() else null
+}
+
+sealed class CatalogUpgradeEvent {
+    data class Imported(val sourceDeviceId: String, val summary: ImportSummary) : CatalogUpgradeEvent()
+    data class Failed(val sourceDeviceId: String, val message: String) : CatalogUpgradeEvent()
 }

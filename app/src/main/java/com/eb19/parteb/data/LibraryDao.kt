@@ -15,6 +15,9 @@ interface LibraryDao {
     @Query("SELECT * FROM library_metadata WHERE id = 'current'")
     fun observeMetadata(): Flow<LibraryMetadataEntity?>
 
+    @Query("SELECT * FROM library_metadata WHERE id = 'current'")
+    suspend fun getMetadata(): LibraryMetadataEntity?
+
     @Query("SELECT * FROM books ORDER BY isProtected DESC, name COLLATE NOCASE")
     fun observeBooks(): Flow<List<BookEntity>>
 
@@ -113,7 +116,12 @@ interface LibraryDao {
         """
         SELECT parts.*, EXISTS(
             SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
-        ) AS hasOverride
+        ) AS hasOverride,
+        EXISTS(
+            SELECT 1 FROM pdf_files
+            WHERE pdf_files.id = parts.pdfFileId
+              AND LOWER(pdf_files.sha256) != LOWER(parts.expectedSha256)
+        ) AS isOutdated
         FROM parts
         WHERE songId = :songId
         ORDER BY instrumentName COLLATE NOCASE, voice COLLATE NOCASE
@@ -125,7 +133,12 @@ interface LibraryDao {
         """
         SELECT parts.*, EXISTS(
             SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
-        ) AS hasOverride
+        ) AS hasOverride,
+        EXISTS(
+            SELECT 1 FROM pdf_files
+            WHERE pdf_files.id = parts.pdfFileId
+              AND LOWER(pdf_files.sha256) != LOWER(parts.expectedSha256)
+        ) AS isOutdated
         FROM parts
         WHERE songId = :songId
         ORDER BY instrumentName COLLATE NOCASE, voice COLLATE NOCASE
@@ -137,11 +150,22 @@ interface LibraryDao {
         """
         SELECT parts.*, EXISTS(
             SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
-        ) AS hasOverride
+        ) AS hasOverride,
+        EXISTS(
+            SELECT 1 FROM pdf_files
+            WHERE pdf_files.id = parts.pdfFileId
+              AND LOWER(pdf_files.sha256) != LOWER(parts.expectedSha256)
+        ) AS isOutdated
         FROM parts
-        WHERE isAvailable = 0
+        WHERE (
+            isAvailable = 0 OR EXISTS(
+                SELECT 1 FROM pdf_files
+                WHERE pdf_files.id = parts.pdfFileId
+                  AND LOWER(pdf_files.sha256) != LOWER(parts.expectedSha256)
+            )
+        )
           AND (:instrumentId IS NULL OR instrumentId = :instrumentId)
-        ORDER BY instrumentName COLLATE NOCASE, songId COLLATE NOCASE, voice COLLATE NOCASE
+        ORDER BY isAvailable DESC, instrumentName COLLATE NOCASE, songId COLLATE NOCASE, voice COLLATE NOCASE
         """
     )
     fun observeMissingParts(instrumentId: String?): Flow<List<PartWithInstrument>>
@@ -169,6 +193,18 @@ interface LibraryDao {
 
     @Query("SELECT * FROM original_book_songs WHERE bookId = :bookId")
     suspend fun getOriginalBookSongs(bookId: String): List<OriginalBookSongEntity>
+
+    @Query("SELECT * FROM songs ORDER BY title COLLATE NOCASE, id")
+    suspend fun getAllSongs(): List<SongEntity>
+
+    @Query("SELECT * FROM books ORDER BY name COLLATE NOCASE, id")
+    suspend fun getAllBooks(): List<BookEntity>
+
+    @Query("SELECT * FROM original_book_songs ORDER BY bookId, no, songId")
+    suspend fun getAllOriginalBookSongs(): List<OriginalBookSongEntity>
+
+    @Query("SELECT * FROM parts ORDER BY songId, instrumentName COLLATE NOCASE, voice COLLATE NOCASE")
+    suspend fun getAllParts(): List<PartEntity>
 
     @Query("SELECT * FROM parts WHERE pdfArchivePath = :archivePath")
     suspend fun getPartsByArchivePath(archivePath: String): List<PartEntity>

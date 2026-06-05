@@ -32,6 +32,8 @@ data class LanParticipant(
     val localSongId: String?,
     val role: SessionRole,
     val lastSeenMs: Long,
+    val catalogVersion: Int?,
+    val catalogDate: String?,
 )
 
 data class LanMissingPdfRequest(
@@ -45,6 +47,13 @@ data class LanMissingPdfFile(
     val archivePath: String,
     val sha256: String,
     val bytes: ByteArray,
+)
+
+data class LanCatalogFile(
+    val sourceDeviceId: String,
+    val version: Int,
+    val date: String,
+    val manifestJson: String,
 )
 
 data class LanSessionState(
@@ -84,6 +93,8 @@ data class LanSessionState(
                     localSongId = it.localSongId,
                     isMaster = it.role == SessionRole.Master,
                     lastSeenMs = it.lastSeenMs,
+                    catalogVersion = it.catalogVersion,
+                    catalogDate = it.catalogDate,
                 )
             },
         )
@@ -109,7 +120,9 @@ data class LanSessionState(
                             .putNullable("instrumentId", participant.instrumentId)
                             .putNullable("localSongId", participant.localSongId)
                             .put("role", participant.role.name.lowercase())
-                            .put("lastSeenMs", participant.lastSeenMs),
+                            .put("lastSeenMs", participant.lastSeenMs)
+                            .putNullable("catalogVersion", participant.catalogVersion)
+                            .putNullable("catalogDate", participant.catalogDate),
                     )
                 }
             },
@@ -136,6 +149,8 @@ data class LanSessionState(
                             localSongId = item.optNullableString("localSongId"),
                             role = if (item.optString("role") == "master") SessionRole.Master else SessionRole.Musician,
                             lastSeenMs = item.optLong("lastSeenMs", System.currentTimeMillis()),
+                            catalogVersion = item.optNullableInt("catalogVersion"),
+                            catalogDate = item.optNullableString("catalogDate"),
                         )
                     }
                 },
@@ -193,8 +208,14 @@ fun hashSessionPassword(password: String, saltBase64: String): String {
 fun JSONObject.putNullable(name: String, value: String?): JSONObject =
     if (value == null) put(name, JSONObject.NULL) else put(name, value)
 
+fun JSONObject.putNullable(name: String, value: Int?): JSONObject =
+    if (value == null) put(name, JSONObject.NULL) else put(name, value)
+
 fun JSONObject.optNullableString(name: String): String? =
     if (!has(name) || isNull(name)) null else optString(name)
+
+fun JSONObject.optNullableInt(name: String): Int? =
+    if (!has(name) || isNull(name)) null else optInt(name)
 
 fun JSONArray.toStringSet(): Set<String> =
     buildSet {
