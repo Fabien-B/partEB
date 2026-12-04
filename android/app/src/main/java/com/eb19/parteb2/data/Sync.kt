@@ -60,38 +60,62 @@ class Sync(private val lib: Library) {
 
     // ---------------------------------------------------------------- catalogue
 
-    /** Fetch the manifest (cheap when unchanged), then download what the sync choices ask for. */
+    /** The address that answered last: downloads go there first. */
+    @Volatile private var activeUrl: String? = null
+
+    /**
+     * Fetch the manifest (cheap when unchanged) from the first address, or the second if the first does not
+     * answer; then download what the sync choices ask for.
+     */
     fun checkForUpdate(downloadAfter: Boolean = true) {
         if (checkJob?.isActive == true) return
         checkJob = lib.scope.launch {
             _status.update { it.copy(checking = true, message = "Recherche de mises à jour…", error = false) }
-            try {
-                val src = lib.state.value.source
-                checkSource(src)
-                val conn = open(src, "manifest.json", etag = if (lib.manifest.value != null) src.etag else "")
-                val code = conn.responseCode
-                val msg = when (code) {
-                    HttpURLConnection.HTTP_NOT_MODIFIED -> "Bibliothèque à jour"
-                    HttpURLConnection.HTTP_OK -> {
-                        val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                        val m = parseManifest(text)
-                        val etag = conn.getHeaderField("ETag") ?: ""
-                        val before = lib.manifest.value?.version
-                        if (lib.adoptManifest(text, m)) {
-                            lib.update { it.copy(source = it.source.copy(etag = etag)) }
-                            if (before == null || before != m.version) "Bibliothèque mise à jour : version ${m.version}" else "Bibliothèque à jour"
-                        } else "Le serveur a une version plus ancienne (${m.version}) : gardée telle quelle"
-                    }
-                    HttpURLConnection.HTTP_UNAUTHORIZED -> throw IOException("Mot de passe refusé")
-                    else -> throw IOException("Réponse du serveur : $code")
+            val src = lib.state.value.source
+            val errors = mutableListOf<String>()
+            for ((i, url) in src.urls.withIndex()) {
+                try {
+                    val msg = fetchManifest(src, url, quick = i < src.urls.lastIndex)
+                    activeUrl = url
+                    lib.update { it.copy(lastCheck = Library.now()) }
+                    val via = if (src.urls.size > 1) " (${hostOf(url)})" else ""
+                    _status.update { it.copy(checking = false, message = msg + via) }
+                    if (downloadAfter) enqueue(lib.missingForSync())
+                    return@launch
+                } catch (e: Exception) {
+                    android.util.Log.w("partEB", "manifest from $url failed", e)
+                    errors += (if (src.urls.size > 1) "${hostOf(url)} : " else "") + errorText(e)
                 }
-                conn.disconnect()
-                lib.update { it.copy(lastCheck = Library.now()) }
-                _status.update { it.copy(checking = false, message = msg) }
-                if (downloadAfter) enqueue(lib.missingForSync())
-            } catch (e: Exception) {
-                _status.update { it.copy(checking = false, message = errorText(e), error = true) }
             }
+            if (errors.isEmpty()) errors += "Aucune adresse de mise à jour"
+            _status.update { it.copy(checking = false, message = errors.joinToString(" ; "), error = true) }
+        }
+    }
+
+    private fun fetchManifest(src: Source, url: String, quick: Boolean): String {
+        checkSource(url)
+        val sameSource = lib.manifest.value != null && src.validatorUrl == url
+        val conn = open(url, src.password, "manifest.json", quick,
+            etag = if (sameSource) src.etag else "", lastModified = if (sameSource) src.lastModified else "")
+        try {
+            return when (val code = conn.responseCode) {
+                HttpURLConnection.HTTP_NOT_MODIFIED -> "Bibliothèque à jour"
+                HttpURLConnection.HTTP_OK -> {
+                    val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                    val m = parseManifest(text)
+                    val etag = conn.getHeaderField("ETag") ?: ""
+                    val lastModified = conn.getHeaderField("Last-Modified") ?: ""
+                    val before = lib.manifest.value?.version
+                    if (lib.adoptManifest(text, m)) {
+                        lib.update { it.copy(source = it.source.copy(etag = etag, lastModified = lastModified, validatorUrl = url)) }
+                        if (before == null || before != m.version) "Bibliothèque mise à jour : version ${m.version}" else "Bibliothèque à jour"
+                    } else "Version plus ancienne (${m.version}) : gardée telle quelle"
+                }
+                HttpURLConnection.HTTP_UNAUTHORIZED -> throw IOException("Mot de passe refusé")
+                else -> throw IOException("Réponse du serveur : $code")
+            }
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -114,15 +138,32 @@ class Sync(private val lib: Library) {
         val sha = p.sha256!!
         try {
             val src = lib.state.value.source
-            checkSource(src)
-            val conn = open(src, p.path)
-            when (conn.responseCode) {
-                HttpURLConnection.HTTP_OK -> conn.inputStream.use { store(it, sha) }
-                HttpURLConnection.HTTP_UNAUTHORIZED -> throw IOException("Mot de passe refusé")
-                HttpURLConnection.HTTP_NOT_FOUND -> throw IOException("Absent du serveur : ${p.path.substringAfterLast('/')}")
-                else -> throw IOException("Réponse du serveur : ${conn.responseCode}")
+            // The address that answered last first, then the others.
+            val urls = src.urls.sortedBy { if (it == activeUrl) 0 else 1 }
+            if (urls.isEmpty()) throw IOException("Aucune adresse de mise à jour")
+            var error: Exception? = null
+            for ((i, url) in urls.withIndex()) {
+                try {
+                    checkSource(url)
+                    val conn = open(url, src.password, p.path, quick = i < urls.lastIndex)
+                    try {
+                        when (conn.responseCode) {
+                            HttpURLConnection.HTTP_OK -> conn.inputStream.use { store(it, sha) }
+                            HttpURLConnection.HTTP_UNAUTHORIZED -> throw IOException("Mot de passe refusé")
+                            HttpURLConnection.HTTP_NOT_FOUND -> throw IOException("Absent du serveur : ${p.path.substringAfterLast('/')}")
+                            else -> throw IOException("Réponse du serveur : ${conn.responseCode}")
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                    activeUrl = url
+                    error = null
+                    break
+                } catch (e: Exception) {
+                    error = e
+                }
             }
-            conn.disconnect()
+            error?.let { throw it }
             batchDone.incrementAndGet()
         } catch (e: Exception) {
             android.util.Log.w("partEB", "download failed: ${p.path}", e)
@@ -232,24 +273,27 @@ class Sync(private val lib: Library) {
 
     // ---------------------------------------------------------------- HTTP
 
-    private fun open(src: Source, path: String, etag: String = ""): HttpURLConnection {
-        val base = src.url.trim().let { if (it.endsWith("/")) it else "$it/" }
+    /** [quick]: another address can be tried after this one, so give up sooner if it does not answer. */
+    private fun open(url: String, password: String, path: String, quick: Boolean = false,
+                     etag: String = "", lastModified: String = ""): HttpURLConnection {
+        val base = url.let { if (it.endsWith("/")) it else "$it/" }
         val encoded = path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val conn = URL(base + encoded).openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 30_000
+        conn.connectTimeout = if (quick) 4_000 else 10_000
+        conn.readTimeout = if (quick) 10_000 else 30_000
         conn.useCaches = false
-        if (src.password.isNotEmpty()) {
-            val token = Base64.encodeToString(":${src.password}".toByteArray(), Base64.NO_WRAP)
+        if (password.isNotEmpty()) {
+            val token = Base64.encodeToString(":$password".toByteArray(), Base64.NO_WRAP)
             conn.setRequestProperty("Authorization", "Basic $token")
         }
         if (etag.isNotEmpty()) conn.setRequestProperty("If-None-Match", etag)
+        if (lastModified.isNotEmpty()) conn.setRequestProperty("If-Modified-Since", lastModified)
         return conn
     }
 
     /** Plain http only on the local network (a phone at rehearsal); https on the Internet. */
-    private fun checkSource(src: Source) {
-        val uri = runCatching { URI(src.url.trim()) }.getOrNull()
+    private fun checkSource(url: String) {
+        val uri = runCatching { URI(url) }.getOrNull()
         if (uri?.host == null || uri.scheme !in setOf("http", "https")) throw IOException("Adresse de mise à jour invalide")
         if (uri.scheme == "http") {
             val addr = runCatching { InetAddress.getByName(uri.host) }.getOrNull()
@@ -257,6 +301,8 @@ class Sync(private val lib: Library) {
             if (!local) throw IOException("http seulement sur le réseau local : utiliser https")
         }
     }
+
+    private fun hostOf(url: String) = runCatching { URI(url).host }.getOrNull() ?: url
 
     private fun errorText(e: Exception): String = when (e) {
         is java.net.UnknownHostException -> "Pas de connexion au serveur"

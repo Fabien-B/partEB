@@ -40,10 +40,18 @@ data class SyncChoices(
 
 @Serializable
 data class Source(
+    /** Tried first. */
     val url: String = DEFAULT_URL,
+    /** Tried when the first does not answer (empty: none). */
+    val url2: String = "",
     val password: String = "",
+    /** Validators of the last manifest received, and the address they came from. */
     val etag: String = "",
+    val lastModified: String = "",
+    val validatorUrl: String = "",
 ) {
+    val urls get() = listOf(url, url2).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
     companion object {
         const val DEFAULT_URL = "https://parteb.etincellebranceillaise.fr/library.php/"
     }

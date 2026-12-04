@@ -71,8 +71,11 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
 
             // ------------------------------------------------ source
             SectionTitle("Mise à jour de la bibliothèque")
-            OutlinedTextField(st.source.url, { v -> lib.update { it.copy(source = it.source.copy(url = v.trim(), etag = "")) } },
-                label = { Text("Adresse (serveur Internet, ou téléphone sur le réseau local)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(st.source.url, { v -> lib.update { it.copy(source = it.source.copy(url = v.trim())) } },
+                label = { Text("Adresse 1, essayée d’abord (serveur Internet, ou téléphone sur le réseau local)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(st.source.url2, { v -> lib.update { it.copy(source = it.source.copy(url2 = v.trim())) } },
+                label = { Text("Adresse 2, si la 1 ne répond pas (facultative)") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             OutlinedTextField(st.source.password, { v -> lib.update { it.copy(source = it.source.copy(password = v)) } },
                 label = { Text("Mot de passe de la banda") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
