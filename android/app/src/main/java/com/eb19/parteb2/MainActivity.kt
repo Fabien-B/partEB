@@ -1,42 +1,37 @@
 package com.eb19.parteb2
 
+import android.app.Application
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import com.eb19.parteb2.data.Library
+import com.eb19.parteb2.ui.AppRoot
+import com.eb19.parteb2.ui.Keys
 
-/** Black on white, no tints: e-ink first. */
-private val EinkColors = lightColorScheme(
-    primary = Color.Black, onPrimary = Color.White,
-    background = Color.White, onBackground = Color.Black,
-    surface = Color.White, onSurface = Color.Black,
-)
+class PartEbApp : Application() {
+    lateinit var library: Library
+        private set
 
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = EinkColors) {
-                Surface(Modifier.fillMaxSize()) {
-                    Column(
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text("partEB 2", style = MaterialTheme.typography.headlineLarge)
-                        Text(BuildConfig.VERSION_NAME)
-                    }
-                }
-            }
-        }
+    override fun onCreate() {
+        super.onCreate()
+        library = Library(this)
     }
 }
 
+class MainActivity : ComponentActivity() {
+    private val lib get() = (application as PartEbApp).library
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { AppRoot(lib) }
+        // One check per start: cheap when nothing changed (the server answers "not modified").
+        if (savedInstanceState == null && lib.state.value.source.password.isNotEmpty()) lib.sync.checkForUpdate()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val h = Keys.handler
+        if (h != null && h(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+}

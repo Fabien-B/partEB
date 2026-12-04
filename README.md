@@ -15,6 +15,22 @@ Every source has the library folder layout: `manifest.json` plus the PDFs at the
 A tablet downloads `base URL + path` (each segment URL-encoded) and stores PDFs by sha256.
 Sources: the Internet server (live library folder, read-only), a phone serving an unzipped export, or a ZIP file.
 
+## Tablet app: what works (Dec 2026)
+
+- Library: catalogue sync from the server (`library.php/`) or a phone (any static server of an unzipped export),
+  checks with ETag, PDFs verified by sha256 and stored once; ZIP import (offline); sync choices (carnets, my instrument or all,
+  B&W or colour) and download on request (part, song, carnet, set list); parts not on the tablet are greyed out.
+- Browsing: carnets, A–Z, search (title or number, accents ignored), set lists (create, add, reorder, rename, delete),
+  songs already played.
+- Part choice: the spec's resolution order (`model/Resolve.kt`, unit-tested), questions when ambiguous, hint about other voices.
+- Viewer: Android PdfRenderer, pages rendered once at screen size (about 60 ms on the Go 7) and the next one in advance;
+  tap left/right or keys (pedals, page buttons) to turn; pinch zoom; rotation; per-song memory (part, rotation, zoom)
+  reset when the PDF changes; high contrast; dimming; screen kept on; local voices (own PDF as an extra part).
+- Not yet: LAN group and chef, "report an issue", annotations.
+
+Test against a local copy: in `../partEB-authoring`, `LIBRARY_ROOT=<unzipped export> PARTEB_READ_PASSWORD=… php -S 127.0.0.1:8766 router.php`,
+then `adb reverse tcp:8766 tcp:8766` and use `http://127.0.0.1:8766/library.php/` as the address on the tablet.
+
 ## Build and install
 
 Needs the Android SDK in `~/Android/Sdk` (`android/local.properties`) and a JDK 17+; Android Studio's own works:

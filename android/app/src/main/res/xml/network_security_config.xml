@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain http is allowed so a phone on the rehearsal LAN can serve the library; the app itself only accepts
+     http for local network addresses (Sync.checkSource) and https everywhere else. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

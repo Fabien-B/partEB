@@ -1,0 +1,74 @@
+package com.eb19.parteb2.model
+
+import kotlinx.serialization.Serializable
+
+/** Everything this tablet keeps besides the catalogue and the PDFs. One small JSON file. */
+@Serializable
+data class LocalState(
+    val prefs: Prefs = Prefs(),
+    val sync: SyncChoices = SyncChoices(),
+    val source: Source = Source(),
+    /** Per song: what was played and how it was shown. */
+    val memory: Map<String, SongMemory> = emptyMap(),
+    val setlists: List<SetList> = emptyList(),
+    val localParts: List<LocalPart> = emptyList(),
+    /** Songs already played, shown in the lists until reset. */
+    val played: Set<String> = emptySet(),
+    val lastCheck: String = "",
+)
+
+@Serializable
+data class Prefs(
+    val displayName: String = "",
+    val instrument: String = "",
+    /** VOICE_AUTO (1st voice, then 2nd...), VOICE_ASK, or a voice name. */
+    val voice: String = VOICE_AUTO,
+    val version: String = "bw",
+    val highContrast: Boolean = false,
+) {
+    companion object {
+        const val VOICE_AUTO = ""
+        const val VOICE_ASK = "?ask"
+    }
+}
+
+@Serializable
+data class SyncChoices(
+    /** Carnet ids to sync; null = all carnets (also the ones added later). */
+    val carnets: Set<String>? = null,
+    val allInstruments: Boolean = false,
+)
+
+@Serializable
+data class Source(
+    val url: String = DEFAULT_URL,
+    val password: String = "",
+    val etag: String = "",
+) {
+    companion object {
+        const val DEFAULT_URL = "https://parteb.etincellebranceillaise.fr/library.php/"
+    }
+}
+
+@Serializable
+data class SongMemory(
+    /** partKey() of the part played, "local:<id>" for a local voice. */
+    val part: String = "",
+    /** sha256 of that part's PDF when it was played: if it changed, the memory is dropped. */
+    val sha: String = "",
+    /** Quarter turns, 0..3. */
+    val rotation: Int = 0,
+    val zoom: Float = 1f,
+)
+
+@Serializable
+data class SetList(val id: String, val name: String, val songs: List<String> = emptyList())
+
+/** A PDF the user added as an extra part of a song. Stored in local/<id>.pdf, never synced. */
+@Serializable
+data class LocalPart(
+    val id: String,
+    val songId: String,
+    val instrument: String,
+    val voice: String,
+)

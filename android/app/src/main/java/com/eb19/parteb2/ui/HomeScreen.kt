@@ -1,0 +1,326 @@
+package com.eb19.parteb2.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eb19.parteb2.data.Library
+import com.eb19.parteb2.model.LocalState
+import com.eb19.parteb2.model.Manifest
+import com.eb19.parteb2.model.SetList
+import com.eb19.parteb2.model.Song
+import com.eb19.parteb2.model.carnetOrder
+import com.eb19.parteb2.model.normalize
+import com.eb19.parteb2.model.partsOfSong
+import java.util.UUID
+
+private enum class Tab(val label: String) { Carnets("Carnets"), Az("A – Z"), Lists("Programmes") }
+
+@Composable
+fun HomeScreen(lib: Library, nav: Nav) {
+    val manifest by lib.manifest.collectAsState()
+    val state by lib.state.collectAsState()
+    val downloaded by lib.downloaded.collectAsState()
+    val status by lib.sync.status.collectAsState()
+    var tab by rememberSaveable { mutableStateOf(Tab.Carnets) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var menuSong by remember { mutableStateOf<Song?>(null) }
+    val m = manifest ?: return
+
+    Column(Modifier.fillMaxSize()) {
+        // Header: library, sync status, actions
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("partEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Bibliothèque v${m.version} du ${m.date} · ${state.prefs.instrument}" +
+                        (if (status.message.isNotEmpty()) " · ${status.message}" else ""),
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+            Btn("Mettre à jour", enabled = !status.busy) { lib.sync.checkForUpdate() }
+            Spacer(Modifier.width(8.dp))
+            Btn("Réglages") { nav.go(Screen.Settings) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tab.entries.forEach { t ->
+                Text(
+                    t.label,
+                    fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Normal,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .then(if (t == tab) Modifier.background(LightGrey) else Modifier)
+                        .combinedClickable(onClick = { tab = t })
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            if (tab != Tab.Lists) {
+                OutlinedTextField(
+                    query, { query = it }, singleLine = true, modifier = Modifier.weight(1f),
+                    placeholder = { Text("Rechercher : titre ou numéro") },
+                    trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
+                )
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Black)
+
+        when (tab) {
+            Tab.Lists -> SetListsTab(lib, nav, state)
+            else -> SongList(lib, m, state, downloaded, tab == Tab.Carnets, query,
+                onOpen = { nav.go(Screen.Viewer(it.id)) }, onMenu = { menuSong = it })
+        }
+    }
+    menuSong?.let { s -> SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id)) }, onDismiss = { menuSong = null }) }
+}
+
+/** A song can be played here if a part for my instrument (or a local voice) is on the tablet. */
+fun playable(s: Song, st: LocalState, downloaded: Set<String>): Boolean {
+    val mine = s.parts.filter { it.instrument == st.prefs.instrument }
+    val pool = mine.ifEmpty { s.parts }
+    return pool.any { it.sha256 in downloaded } || st.localParts.any { it.songId == s.id }
+}
+
+private sealed interface Row_ {
+    data class Header(val title: String, val songs: List<Song>) : Row_
+    data class Item(val song: Song) : Row_
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SongList(
+    lib: Library, m: Manifest, st: LocalState, downloaded: Set<String>, byCarnet: Boolean, query: String,
+    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
+) {
+    val q = normalize(query)
+    val rows = remember(m, byCarnet, q) {
+        val match: (Song) -> Boolean = { s ->
+            q.isEmpty() || normalize(s.title).contains(q) || s.no?.toString() == q ||
+                normalize("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}").contains(q)
+        }
+        val songs = m.songs.filter(match)
+        if (byCarnet) {
+            val out = mutableListOf<Row_>()
+            for (c in m.carnets) {
+                val inC = songs.filter { it.carnet == c.id && it.inCarnets }.sortedWith(carnetOrder(m))
+                if (inC.isNotEmpty()) { out += Row_.Header(c.name, inC); inC.forEach { out += Row_.Item(it) } }
+            }
+            val other = songs.filter { !it.inCarnets || m.carnet(it.carnet) == null }.sortedWith(carnetOrder(m))
+            if (other.isNotEmpty()) { out += Row_.Header("Hors carnets", other); other.forEach { out += Row_.Item(it) } }
+            out
+        } else songs.sortedBy { normalize(it.title) }.map { Row_.Item(it) }
+    }
+    val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        items(rows, key = { r -> if (r is Row_.Header) "h:${r.title}" else "s:${(r as Row_.Item).song.id}" }) { r ->
+            when (r) {
+                is Row_.Header -> {
+                    val have = r.songs.count { playable(it, st, downloaded) }
+                    Row(
+                        Modifier.fillMaxWidth().background(LightGrey).padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(r.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        Text("$have/${r.songs.size} disponibles", style = MaterialTheme.typography.bodySmall)
+                        if (have < r.songs.size) {
+                            Spacer(Modifier.width(12.dp))
+                            Btn("Télécharger") { lib.sync.enqueue(r.songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
+                        }
+                    }
+                }
+                is Row_.Item -> SongRow(m, r.song, st, playable(r.song, st, downloaded), showCarnet = !byCarnet,
+                    onClick = { onOpen(r.song) }, onLong = { onMenu(r.song) })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SongRow(
+    m: Manifest, s: Song, st: LocalState, available: Boolean, showCarnet: Boolean,
+    onClick: () -> Unit, onLong: () -> Unit, trailing: @Composable () -> Unit = {},
+) {
+    val color = if (available) Color.Black else Grey
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickable(onClick = onClick, onLongClick = onLong)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(s.no?.toString() ?: "", color = color, modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold)
+        Text(s.title, color = color, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showCarnet) Text(m.carnet(s.carnet)?.name ?: "", color = Grey, modifier = Modifier.padding(horizontal = 8.dp))
+        if (!s.inCarnets) Text("hors carnets", color = Grey, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
+        if (s.id in st.played) Text("✓ joué", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+        trailing()
+        Text("⋮", modifier = Modifier.combinedClickable(onClick = onLong).padding(horizontal = 12.dp, vertical = 12.dp),
+            fontWeight = FontWeight.Bold)
+    }
+    HorizontalDivider(color = LightGrey)
+}
+
+@Composable
+private fun SetListsTab(lib: Library, nav: Nav, st: LocalState) {
+    var naming by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Programmes de cette tablette", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Btn("Nouveau programme") { naming = true }
+        }
+        if (st.setlists.isEmpty()) Text("Aucun programme. Un programme est une liste ordonnée de morceaux.",
+            color = Grey, modifier = Modifier.padding(top = 16.dp))
+        LazyColumn {
+            items(st.setlists, key = { it.id }) { sl ->
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickableCompat { nav.go(Screen.SetListDetail(sl.id)) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(sl.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text("${sl.songs.size} morceaux", color = Grey)
+                }
+                HorizontalDivider(color = LightGrey)
+            }
+        }
+    }
+    if (naming) NameDialog("Nouveau programme", "", onDismiss = { naming = false }) { name ->
+        val sl = SetList(UUID.randomUUID().toString(), name)
+        lib.update { it.copy(setlists = it.setlists + sl) }
+        nav.go(Screen.SetListDetail(sl.id))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.combinedClickableCompat(onClick: () -> Unit): Modifier = this.combinedClickable(onClick = onClick)
+
+@Composable
+fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = DialogBorder,
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = { onOk(text.trim()); onDismiss() }) { Text("OK", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}
+
+/** Long press on a song: everything that is not "open it". */
+@Composable
+fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val st by lib.state.collectAsState()
+    var pickList by remember { mutableStateOf(false) }
+    var newList by remember { mutableStateOf(false) }
+    var localUri by remember { mutableStateOf<Uri?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
+    val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) localUri = uri }
+
+    val actions = buildList<Pair<String, () -> Unit>> {
+        add("Ouvrir" to { onOpen(); onDismiss() })
+        add("Télécharger ma partie" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, false)); onDismiss() })
+        add("Télécharger toutes les parties" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, true)); onDismiss() })
+        add("Ajouter à un programme…" to { pickList = true })
+        add("Ajouter une voix locale (mon PDF)…" to { pickPdf.launch(arrayOf("application/pdf")) })
+        add("Réinitialiser partie, rotation et zoom" to { confirmReset = true })
+        if (s.id in st.played) add("Retirer des morceaux joués" to { lib.update { it.copy(played = it.played - s.id) }; onDismiss() })
+    }
+    if (!pickList && !newList && localUri == null && !confirmReset) {
+        ChoiceDialog(s.title, actions, label = { it.first }, onPick = { it.second() }, onDismiss = onDismiss,
+            message = listOfNotNull(m.carnet(s.carnet)?.name?.let { "$it ${s.no ?: ""}" }, if (!s.inCarnets) "hors carnets" else null).joinToString(" · "))
+    }
+    if (pickList) {
+        val options = st.setlists + SetList("", "＋ Nouveau programme")
+        ChoiceDialog("Ajouter « ${s.title} » à", options, label = { it.name + if (s.id in it.songs) "  (déjà dedans)" else "" },
+            onPick = { sl ->
+                if (sl.id.isEmpty()) { pickList = false; newList = true }
+                else {
+                    lib.update { st2 -> st2.copy(setlists = st2.setlists.map { if (it.id == sl.id && s.id !in it.songs) it.copy(songs = it.songs + s.id) else it }) }
+                    onDismiss()
+                }
+            }, onDismiss = onDismiss)
+    }
+    if (newList) NameDialog("Nouveau programme", "", onDismiss = onDismiss) { name ->
+        lib.update { it.copy(setlists = it.setlists + SetList(UUID.randomUUID().toString(), name, listOf(s.id))) }
+    }
+    localUri?.let { uri -> LocalVoiceDialog(lib, m, s, uri, onDismiss = onDismiss) }
+    if (confirmReset) ConfirmDialog("Réinitialiser « ${s.title} »",
+        "La partie choisie, la rotation et le zoom de ce morceau seront oubliés.", "Réinitialiser",
+        onOk = { lib.forgetSong(s.id) }, onDismiss = onDismiss)
+}
+
+/** After picking a PDF: which instrument and which voice name it is. */
+@Composable
+fun LocalVoiceDialog(lib: Library, m: Manifest, s: Song, uri: Uri, onDismiss: () -> Unit) {
+    val st by lib.state.collectAsState()
+    var instrument by remember { mutableStateOf(st.prefs.instrument) }
+    var voice by remember { mutableStateOf("") }
+    var choosing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    if (choosing) {
+        ChoiceDialog("Instrument", m.instruments, label = { it }, selected = instrument,
+            onPick = { instrument = it; choosing = false }, onDismiss = { choosing = false })
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = DialogBorder,
+        title = { Text("Voix locale pour « ${s.title} »") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Ce PDF reste sur cette tablette, à côté des parties officielles, sans les remplacer.")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Instrument : ", modifier = Modifier.width(110.dp))
+                    Btn(instrument.ifEmpty { "Choisir…" }) { choosing = true }
+                }
+                OutlinedTextField(voice, { voice = it }, singleLine = true, label = { Text("Nom de la voix (ex. « 2e, mon arrangement »)") },
+                    modifier = Modifier.fillMaxWidth())
+                if (error.isNotEmpty()) Text(error, fontWeight = FontWeight.Bold)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = instrument.isNotEmpty() && voice.isNotBlank(), onClick = {
+                runCatching { lib.addLocalPart(uri, s.id, instrument, voice) }
+                    .onSuccess { onDismiss() }.onFailure { error = "Lecture du PDF impossible : ${it.message}" }
+            }) { Text("Ajouter", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
+    )
+}
