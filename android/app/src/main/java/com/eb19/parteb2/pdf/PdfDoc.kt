@@ -29,8 +29,8 @@ class PdfDoc(file: File) : Closeable {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    data class Request(val page: Int, val width: Int, val height: Int, val rotation: Int, val scale: Float, val highContrast: Boolean) {
-        val key get() = "$page/$width/$height/$rotation/$scale/$highContrast"
+    data class Request(val page: Int, val width: Int, val height: Int, val rotation: Int, val scale: Float) {
+        val key get() = "$page/$width/$height/$rotation/$scale"
     }
 
     suspend fun render(r: Request): Bitmap = cache.get(r.key) ?: withContext(thread) {
@@ -57,23 +57,7 @@ class PdfDoc(file: File) : Closeable {
                 3 -> m.postTranslate(0f, bh.toFloat())
             }
             page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            if (r.highContrast) threshold(bmp)
             return bmp
-        }
-    }
-
-    /** Pure black and white: sharper on e-ink, and greys from scans disappear. */
-    private fun threshold(bmp: Bitmap) {
-        val w = bmp.width
-        val row = IntArray(w)
-        for (y in 0 until bmp.height) {
-            bmp.getPixels(row, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
-                val c = row[x]
-                val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
-                row[x] = if (lum < 170) Color.BLACK else Color.WHITE
-            }
-            bmp.setPixels(row, 0, w, 0, y, w, 1)
         }
     }
 

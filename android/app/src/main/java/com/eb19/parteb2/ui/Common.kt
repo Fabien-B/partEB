@@ -22,6 +22,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,9 +57,22 @@ fun EinkTheme(content: @Composable () -> Unit) {
         outline = Color.Black, outlineVariant = Grey,
         error = Color.Black,
     )
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(colorScheme = colors, typography = biggerTypography()) {
         CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
     }
+}
+
+/** Every text style 15 % larger (line heights too): easier to read on a 7" screen at a music stand. */
+private fun biggerTypography(f: Float = 1.15f): Typography {
+    val t = Typography()
+    fun TextStyle.big() = copy(fontSize = fontSize * f, lineHeight = lineHeight * f)
+    return Typography(
+        displayLarge = t.displayLarge.big(), displayMedium = t.displayMedium.big(), displaySmall = t.displaySmall.big(),
+        headlineLarge = t.headlineLarge.big(), headlineMedium = t.headlineMedium.big(), headlineSmall = t.headlineSmall.big(),
+        titleLarge = t.titleLarge.big(), titleMedium = t.titleMedium.big(), titleSmall = t.titleSmall.big(),
+        bodyLarge = t.bodyLarge.big(), bodyMedium = t.bodyMedium.big(), bodySmall = t.bodySmall.big(),
+        labelLarge = t.labelLarge.big(), labelMedium = t.labelMedium.big(), labelSmall = t.labelSmall.big(),
+    )
 }
 
 /** A plain bordered button. */

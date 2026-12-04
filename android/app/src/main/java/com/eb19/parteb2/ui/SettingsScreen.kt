@@ -153,12 +153,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                         if (missing.isNotEmpty()) " · encore ${mb(missing.sumOf { it.size ?: 0 })} à télécharger" else "", color = Grey)
                 }
 
-                // ------------------------------------------------ display and memory
-                SectionTitle("Affichage")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(prefs.highContrast, { v -> setPrefs { it.copy(highContrast = v) } }, colors = CheckboxDefaults.colors(checkedColor = Color.Black))
-                    Text("Contraste élevé (noir et blanc pur)")
-                }
+                // ------------------------------------------------ memory
                 SectionTitle("Mémoire")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Btn("Effacer les morceaux joués (${st.played.size})", enabled = st.played.isNotEmpty()) { lib.update { it.copy(played = emptySet()) } }

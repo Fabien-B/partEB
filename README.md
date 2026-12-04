@@ -25,7 +25,7 @@ Sources: the Internet server (live library folder, read-only), a phone serving a
 - Part choice: the spec's resolution order (`model/Resolve.kt`, unit-tested), questions when ambiguous, hint about other voices.
 - Viewer: Android PdfRenderer, pages rendered once at screen size (about 60 ms on the Go 7) and the next one in advance;
   tap left/right or keys (pedals, page buttons) to turn; pinch zoom; rotation; per-song memory (part, rotation, zoom)
-  reset when the PDF changes; high contrast; dimming; screen kept on; local voices (own PDF as an extra part).
+  reset when the PDF changes; screen kept on; local voices (own PDF as an extra part).
 - Not yet: LAN group and chef, "report an issue", annotations.
 
 Test against a local copy: in `../partEB-authoring`, `LIBRARY_ROOT=<unzipped export> PARTEB_READ_PASSWORD=… php -S 127.0.0.1:8766 router.php`,

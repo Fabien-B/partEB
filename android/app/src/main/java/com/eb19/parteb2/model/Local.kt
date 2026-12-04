@@ -24,7 +24,6 @@ data class Prefs(
     /** VOICE_AUTO (1st voice, then 2nd...), VOICE_ASK, or a voice name. */
     val voice: String = VOICE_AUTO,
     val version: String = "bw",
-    val highContrast: Boolean = false,
 ) {
     companion object {
         const val VOICE_AUTO = ""

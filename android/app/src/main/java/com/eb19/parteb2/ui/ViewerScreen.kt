@@ -82,7 +82,6 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
     var picking by remember(song.id) { mutableStateOf(false) }
     var hint by remember(song.id) { mutableStateOf("") }
     var bars by remember { mutableStateOf(false) }
-    var dim by remember { mutableStateOf(false) }
     var resolveTick by remember { mutableIntStateOf(0) }
 
     // Which part to open (spec resolution order). Reads the live state, not the last composed one.
@@ -128,13 +127,12 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
     val offset = ps.offset
     val box = ps.box
     var bmp by remember(doc) { mutableStateOf<Bitmap?>(null) }
-    val highContrast = st.prefs.highContrast
 
     // Render once at the shown size; the next page is prepared in advance.
-    LaunchedEffect(doc, page, box, rotation, renderZoom, highContrast) {
+    LaunchedEffect(doc, page, box, rotation, renderZoom) {
         val d = doc ?: return@LaunchedEffect
         if (box.width == 0) return@LaunchedEffect
-        fun req(p: Int) = PdfDoc.Request(p, box.width, box.height, rotation, renderZoom.coerceIn(1f, 2f), highContrast)
+        fun req(p: Int) = PdfDoc.Request(p, box.width, box.height, rotation, renderZoom.coerceIn(1f, 2f))
         bmp = d.render(req(page))
         if (page + 1 < d.pageCount) d.render(req(page + 1))
     }
@@ -155,19 +153,11 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
         }
         onDispose { Keys.handler = null }
     }
-    // Screen stays on while a score is shown (cheap on e-ink); optional dimming of the front light.
+    // Screen stays on while a score is shown (cheap on e-ink).
     val window = (LocalContext.current as Activity).window
     DisposableEffect(Unit) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
-        }
-    }
-    LaunchedEffect(dim) {
-        window.attributes = window.attributes.apply {
-            screenBrightness = if (dim) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 
     val choices = remember(m, song, st.prefs, st.localParts) { choicesOf(m, song, st.prefs, st.localParts) }
@@ -243,8 +233,6 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
-                        Btn("Contraste", bold = highContrast) { lib.update { it.copy(prefs = it.prefs.copy(highContrast = !highContrast)) } }
-                        Btn("Atténuer", bold = dim) { dim = !dim }
                         Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }
                         if (c?.local != null) Btn("Suppr. voix locale") { lib.removeLocalPart(c.local); resolveTick++ }
                     }
