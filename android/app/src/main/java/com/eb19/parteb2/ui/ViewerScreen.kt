@@ -188,9 +188,12 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                         }
                         .pointerInput(Unit) {
                             detectTapGestures { p ->
+                                // Page-turn zones: a third of the width on each side; with a single page there is
+                                // nothing to turn, so only the outer eighth stays out of the show/hide zone.
+                                val edge = size.width * (if ((ps.doc?.pageCount ?: 1) > 1) 1f / 3f else 1f / 8f)
                                 when {
-                                    p.x < size.width / 3f -> ps.turn(-1)
-                                    p.x > size.width * 2f / 3f -> ps.turn(1)
+                                    p.x < edge -> ps.turn(-1)
+                                    p.x > size.width - edge -> ps.turn(1)
                                     else -> bars = !bars
                                 }
                             }
