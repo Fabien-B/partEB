@@ -316,7 +316,7 @@ private fun SetListsTab(lib: Library, nav: Nav, st: LocalState) {
     var naming by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Programmes de cette tablette", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text("Programmes de cet appareil", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Btn("Nouveau programme") { naming = true }
         }
         if (st.setlists.isEmpty()) Text("Aucun programme. Un programme est une liste ordonnée de morceaux.",
@@ -425,7 +425,7 @@ fun LocalVoiceDialog(lib: Library, m: Manifest, s: Song, uri: Uri, onDismiss: ()
         title = { Text("Voix locale pour « ${s.title} »") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Ce PDF reste sur cette tablette, à côté des parties officielles, sans les remplacer.")
+                Text("Ce PDF reste sur cet appareil, à côté des parties officielles, sans les remplacer.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Instrument : ", modifier = Modifier.width(110.dp))
                     Btn(instrument.ifEmpty { "Choisir…" }) { choosing = true }

@@ -56,6 +56,37 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
     val compact = LocalCompact.current
     fun setPrefs(f: (Prefs) -> Prefs) = lib.update { it.copy(prefs = f(it.prefs)) }
 
+    // Library source: first when there is no library yet (or on first run), else at the end: it rarely changes.
+    val sourceFirst = firstRun || m == null
+    val sourceSection: @Composable () -> Unit = {
+        // ------------------------------------------------ source
+        SectionTitle("Mise à jour de la bibliothèque")
+        OutlinedTextField(st.source.url, { v -> lib.update { it.copy(source = it.source.copy(url = v.trim())) } },
+            label = { Text("Adresse 1, essayée d’abord (serveur Internet, ou téléphone sur le réseau local)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(st.source.url2, { v -> lib.update { it.copy(source = it.source.copy(url2 = v.trim())) } },
+            label = { Text("Adresse 2, si la 1 ne répond pas (facultative)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        OutlinedTextField(st.source.password, { v -> lib.update { it.copy(source = it.source.copy(password = v)) } },
+            label = { Text("Mot de passe de la banda") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Btn("Mettre à jour", enabled = !status.busy, bold = m == null) { lib.sync.checkForUpdate() }
+            Spacer(Modifier.width(8.dp))
+            Btn("Importer un ZIP…", enabled = !status.busy) { importZip.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
+            if (!compact) {
+                Spacer(Modifier.width(16.dp))
+                Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+            }
+        }
+        if (compact && status.message.isNotEmpty())
+            Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
+        Text(
+            (if (m != null) "Bibliothèque version ${m.version} du ${m.date} · ${m.songs.size} morceaux" else "Pas encore de bibliothèque") +
+                (if (st.lastCheck.isNotEmpty()) " · vérifiée le ${st.lastCheck}" else ""),
+            color = Grey, modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!firstRun) { Btn("‹ Retour") { nav.back() }; Spacer(Modifier.width(16.dp)) }
@@ -70,32 +101,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                 style = MaterialTheme.typography.bodyLarge,
             )
 
-            // ------------------------------------------------ source
-            SectionTitle("Mise à jour de la bibliothèque")
-            OutlinedTextField(st.source.url, { v -> lib.update { it.copy(source = it.source.copy(url = v.trim())) } },
-                label = { Text("Adresse 1, essayée d’abord (serveur Internet, ou téléphone sur le réseau local)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(st.source.url2, { v -> lib.update { it.copy(source = it.source.copy(url2 = v.trim())) } },
-                label = { Text("Adresse 2, si la 1 ne répond pas (facultative)") }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-            OutlinedTextField(st.source.password, { v -> lib.update { it.copy(source = it.source.copy(password = v)) } },
-                label = { Text("Mot de passe de la banda") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Btn("Mettre à jour", enabled = !status.busy, bold = m == null) { lib.sync.checkForUpdate() }
-                Spacer(Modifier.width(8.dp))
-                Btn("Importer un ZIP…", enabled = !status.busy) { importZip.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
-                if (!compact) {
-                    Spacer(Modifier.width(16.dp))
-                    Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
-                }
-            }
-            if (compact && status.message.isNotEmpty())
-                Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
-            Text(
-                (if (m != null) "Bibliothèque version ${m.version} du ${m.date} · ${m.songs.size} morceaux" else "Pas encore de bibliothèque") +
-                    (if (st.lastCheck.isNotEmpty()) " · vérifiée le ${st.lastCheck}" else ""),
-                color = Grey, modifier = Modifier.padding(top = 6.dp),
-            )
+            if (sourceFirst) sourceSection()
 
             if (m != null) {
                 // ------------------------------------------------ profile
@@ -163,7 +169,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                 WrapRow(Modifier.padding(top = 8.dp)) {
                     Btn("Télécharger ce qui manque (${missing.size})", enabled = missing.isNotEmpty() && !status.busy) { lib.sync.enqueue(missing) }
                     Spacer(Modifier.width(16.dp))
-                    Text("${downloaded.size} PDF sur la tablette · ${mb(remember(downloaded) { lib.usedBytes() })}" +
+                    Text("${downloaded.size} PDF sur l’appareil · ${mb(remember(downloaded) { lib.usedBytes() })}" +
                         if (missing.isNotEmpty()) " · encore ${mb(missing.sumOf { it.size ?: 0 })} à télécharger" else "", color = Grey)
                 }
 
@@ -175,6 +181,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                     Btn(if (compact) "Oublier partie, rotation, zoom" else "Oublier partie, rotation et zoom de tous les morceaux", enabled = st.memory.isNotEmpty()) { confirmMemory = true }
                 }
             }
+            if (!sourceFirst) sourceSection()
             Text("partEB ${BuildConfig.VERSION_NAME}", color = Grey, modifier = Modifier.padding(top = 32.dp, bottom = 24.dp))
         }
     }

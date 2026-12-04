@@ -159,7 +159,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
         }
     }
     if (renaming) NameDialog("Renommer le programme", sl.name, onDismiss = { renaming = false }) { n -> save { it.copy(name = n) } }
-    if (deleting) ConfirmDialog("Supprimer « ${sl.name} »", "Le programme est supprimé de cette tablette. Les morceaux restent.", "Supprimer",
+    if (deleting) ConfirmDialog("Supprimer « ${sl.name} »", "Le programme est supprimé de cet appareil. Les morceaux restent.", "Supprimer",
         onOk = { lib.update { s -> s.copy(setlists = s.setlists.filter { it.id != id }) }; nav.back() }, onDismiss = { deleting = false })
     if (adding) AddSongsDialog(m, sl, onToggle = { songId ->
         save { if (songId in it.songs) it.copy(songs = it.songs - songId) else it.copy(songs = it.songs + songId) }

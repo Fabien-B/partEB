@@ -204,7 +204,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
             }
             c != null && file == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(song.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("${partLabel(c)} n’est pas sur la tablette.", modifier = Modifier.padding(vertical = 12.dp))
+                Text("${partLabel(c)} n’est pas sur l’appareil.", modifier = Modifier.padding(vertical = 12.dp))
                 if (c.part != null) {
                     if (status.busy) Text(status.message) else Btn("Télécharger", bold = true) { lib.sync.enqueue(listOf(c.part)) }
                     if (status.error && !status.busy) Text(status.message, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
