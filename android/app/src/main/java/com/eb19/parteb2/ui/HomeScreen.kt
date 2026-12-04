@@ -144,7 +144,7 @@ private fun SongList(
         byCarnet -> CarnetTabs(lib, m, st, avail, onOpen, onMenu)
         else -> {
             val songs = remember(m) { m.songs.sortedBy { normalize(it.title) } }
-            BadgeColumns(m, songs, st, avail, showCarnet = true, onOpen, onMenu)
+            BadgeColumns(m, songs, st, avail, showCarnet = true, onOpen, onMenu, rowFirst = true)
         }
     }
 }
@@ -195,20 +195,20 @@ private fun CarnetTabs(
 
 private const val OTHER = "?other"
 
-/** Songs as badges on two columns, read down the first column, then the second. */
+/** Songs as badges on two columns, read down the first column then the second, or row by row ([rowFirst]). */
 @Composable
 private fun BadgeColumns(
     m: Manifest, songs: List<Song>, st: LocalState, avail: (Song) -> Boolean, showCarnet: Boolean,
-    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
+    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit, rowFirst: Boolean = false,
 ) {
     val half = (songs.size + 1) / 2
     val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
         items(half) { i ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val left = songs[i]
+                val left = songs[if (rowFirst) 2 * i else i]
                 SongBadge(m, left, st, avail(left), showCarnet, Modifier.weight(1f), { onOpen(left) }, { onMenu(left) })
-                val right = songs.getOrNull(i + half)
+                val right = songs.getOrNull(if (rowFirst) 2 * i + 1 else i + half)
                 if (right != null) SongBadge(m, right, st, avail(right), showCarnet, Modifier.weight(1f), { onOpen(right) }, { onMenu(right) })
                 else Spacer(Modifier.weight(1f))
             }
@@ -233,7 +233,7 @@ private fun SongBadge(
         Text(s.no?.toString() ?: "–", color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.width(44.dp))
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-            Text(s.title, color = color, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(s.title, color = color, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(
                 if (showCarnet) m.carnet(s.carnet)?.name else null,
                 if (!s.inCarnets) "hors carnets" else null,
@@ -259,7 +259,7 @@ fun SongRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(s.no?.toString() ?: "", color = color, modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold)
-        Text(s.title, color = color, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
+        Text(s.title, color = color, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (showCarnet) Text(m.carnet(s.carnet)?.name ?: "", color = Grey, modifier = Modifier.padding(horizontal = 8.dp))
         if (!s.inCarnets) Text("hors carnets", color = Grey, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
