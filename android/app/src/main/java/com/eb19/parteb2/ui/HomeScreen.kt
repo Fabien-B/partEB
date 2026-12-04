@@ -144,12 +144,7 @@ private fun SongList(
         byCarnet -> CarnetTabs(lib, m, st, avail, onOpen, onMenu)
         else -> {
             val songs = remember(m) { m.songs.sortedBy { normalize(it.title) } }
-            val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
-            LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                items(songs, key = { it.id }) { s ->
-                    SongRow(m, s, st, avail(s), showCarnet = true, onClick = { onOpen(s) }, onLong = { onMenu(s) })
-                }
-            }
+            BadgeColumns(m, songs, st, avail, showCarnet = true, onOpen, onMenu)
         }
     }
 }

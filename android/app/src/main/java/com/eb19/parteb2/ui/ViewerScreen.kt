@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -278,15 +280,65 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
             onPick = { v -> choice = officialChoice(m, song, st.prefs.instrument, v, st.prefs.version); asking = null },
             onDismiss = { nav.back() },
             note = { v -> if (officialChoice(m, song, st.prefs.instrument, v, st.prefs.version)?.let { available(it) } == true) "" else "à télécharger" })
-        Resolution.AskInstrument -> ChoiceDialog("« ${song.title} »", choices, label = { partLabel(it) },
+        Resolution.AskInstrument -> PartsDialog("« ${song.title} »", choices, null, ::available,
             message = "Pas de partie « ${st.prefs.instrument} » dans ce morceau. Quelle partie ouvrir ?",
-            onPick = { select(it); asking = null }, onDismiss = { nav.back() },
-            greyed = { !available(it) }, note = { if (available(it)) "" else "à télécharger" })
+            onPick = { select(it); asking = null }, onDismiss = { nav.back() })
         else -> {}
     }
-    if (picking) ChoiceDialog("Parties de « ${song.title} »", choices, label = { partLabel(it) }, selected = c,
-        onPick = { select(it); picking = false }, onDismiss = { picking = false },
-        greyed = { !available(it) }, note = { if (available(it)) "" else "à télécharger" })
+    if (picking) PartsDialog("Parties de « ${song.title} »", choices, c, ::available,
+        onPick = { select(it); picking = false }, onDismiss = { picking = false })
+}
+
+/** Every part of a song as badges on two columns, read down the first column, then the second. */
+@Composable
+private fun PartsDialog(
+    title: String, choices: List<PartChoice>, current: PartChoice?, available: (PartChoice) -> Boolean,
+    onPick: (PartChoice) -> Unit, onDismiss: () -> Unit, message: String = "",
+) {
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.9f)
+                .border(BorderStroke(2.dp, Color.Black), RoundedCornerShape(16.dp))
+                .background(Color.White, RoundedCornerShape(16.dp)).padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Btn("Fermer") { onDismiss() }
+            }
+            if (message.isNotEmpty()) Text(message, modifier = Modifier.padding(top = 8.dp))
+            val half = (choices.size + 1) / 2
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                items(half) { i ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PartBadge(choices[i], choices[i].key == current?.key, available(choices[i]), Modifier.weight(1f)) { onPick(choices[i]) }
+                        val r = choices.getOrNull(i + half)
+                        if (r != null) PartBadge(r, r.key == current?.key, available(r), Modifier.weight(1f)) { onPick(r) }
+                        else Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartBadge(x: PartChoice, current: Boolean, available: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (available) Color.Black else Grey
+    Row(
+        modifier.heightIn(min = 60.dp)
+            .border(BorderStroke(if (current) 3.dp else if (available) 1.5.dp else 1.dp, color), RoundedCornerShape(8.dp))
+            .background(if (current) LightGrey else Color.White, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(x.instrument, color = color, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val v = voiceLabel(x.voice).ifEmpty { "partie unique" } + if (x.local != null) " (locale)" else ""
+            Text(v, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (!available) Text("à télécharger", color = Grey, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 /** Page, zoom and pan of the score on screen. Created once per viewer; attach() when the PDF changes. */
