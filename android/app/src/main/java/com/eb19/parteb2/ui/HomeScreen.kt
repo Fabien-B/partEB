@@ -339,7 +339,8 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (Str
 
 /** Long press on a song: everything that is not "open it". */
 @Composable
-fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: () -> Unit) {
+fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: () -> Unit,
+             extra: List<Pair<String, () -> Unit>> = emptyList()) {
     val st by lib.state.collectAsState()
     var pickList by remember { mutableStateOf(false) }
     var newList by remember { mutableStateOf(false) }
@@ -349,6 +350,7 @@ fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: 
 
     val actions = buildList<Pair<String, () -> Unit>> {
         add("Ouvrir" to { onOpen(); onDismiss() })
+        extra.forEach { (label, f) -> add(label to { f(); onDismiss() }) }
         add("Télécharger ma partie" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, false)); onDismiss() })
         add("Télécharger toutes les parties" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, true)); onDismiss() })
         add("Ajouter à un programme…" to { pickList = true })

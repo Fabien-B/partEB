@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.eb19.parteb2.model.carnetOrder
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,7 +52,8 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     val downloaded by lib.downloaded.collectAsState()
     val m = manifest ?: return
     val sl = st.setlists.firstOrNull { it.id == id } ?: run { nav.back(); return }
-    var editing by remember { mutableStateOf(false) }
+    /** Id of the song being moved: tap a "Placer ici" strip to put it there. */
+    var moving by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -59,6 +61,15 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     val songs = sl.songs.mapNotNull { m.song(it) }
 
     fun save(f: (SetList) -> SetList) = lib.update { s -> s.copy(setlists = s.setlists.map { if (it.id == id) f(it) else it }) }
+    /** Move a song to slot [slot] (0 = top, size = bottom) of the list as it is shown. */
+    fun moveTo(songId: String, slot: Int) = save { l ->
+        val ids = l.songs.toMutableList()
+        val from = ids.indexOf(songId)
+        if (from < 0) return@save l
+        ids.removeAt(from)
+        ids.add((if (slot > from) slot - 1 else slot).coerceIn(0, ids.size), songId)
+        l.copy(songs = ids)
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -71,8 +82,6 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn("Ajouter des morceaux") { adding = true }
             Spacer(Modifier.width(8.dp))
-            Btn(if (editing) "Terminer" else "Modifier l’ordre", bold = editing) { editing = !editing }
-            Spacer(Modifier.width(8.dp))
             Btn("Télécharger ma partie") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
             Spacer(Modifier.width(8.dp))
             Btn("Renommer") { renaming = true }
@@ -81,17 +90,24 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Black)
         if (songs.isEmpty()) Centered { Text("Programme vide : « Ajouter des morceaux », ou appui long sur un morceau dans les carnets.", color = Grey) }
+        val mi = songs.indexOfFirst { it.id == moving }
+        if (mi >= 0) Text("Touchez « Placer ici » à l’endroit voulu, ou de nouveau ⠿ pour annuler.",
+            fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         LazyColumn(Modifier.fillMaxSize()) {
+            // Slots k = 0..size: before song k. The slots right above and below the moving song would not move it.
+            fun slot(k: Int) = mi >= 0 && k != mi && k != mi + 1
             itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
-                SongRow(m, s, st, playable(s, st, downloaded), showCarnet = true,
-                    onClick = { nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s }) {
-                    if (editing) {
-                        TextButton(enabled = i > 0, onClick = { save { it.copy(songs = it.songs.toMutableList().apply { add(i - 1, removeAt(i)) }) } }) { Text("▲") }
-                        TextButton(enabled = i < songs.lastIndex, onClick = { save { it.copy(songs = it.songs.toMutableList().apply { add(i + 1, removeAt(i)) }) } }) { Text("▼") }
-                        TextButton(onClick = { save { it.copy(songs = it.songs - s.id) } }) { Text("Retirer") }
+                if (slot(i)) DropStrip { moveTo(moving!!, i); moving = null }
+                Box(if (s.id == moving) Modifier.border(BorderStroke(3.dp, Color.Black)) else Modifier) {
+                    SongRow(m, s, st, playable(s, st, downloaded), showCarnet = true,
+                        onClick = { if (mi >= 0) moving = null else nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s }) {
+                        Text("⠿", style = MaterialTheme.typography.headlineSmall, fontWeight = if (s.id == moving) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.combinedClickableCompat { moving = if (moving == s.id) null else s.id }
+                                .padding(horizontal = 18.dp, vertical = 8.dp))
                     }
                 }
             }
+            if (slot(songs.size)) item(key = "?end") { DropStrip { moveTo(moving!!, songs.size); moving = null } }
         }
     }
     if (renaming) NameDialog("Renommer le programme", sl.name, onDismiss = { renaming = false }) { n -> save { it.copy(name = n) } }
@@ -100,7 +116,24 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     if (adding) AddSongsDialog(m, sl, onToggle = { songId ->
         save { if (songId in it.songs) it.copy(songs = it.songs - songId) else it.copy(songs = it.songs + songId) }
     }, onDismiss = { adding = false })
-    menuSong?.let { s -> SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id, sl.id)) }, onDismiss = { menuSong = null }) }
+    menuSong?.let { s ->
+        val i = sl.songs.indexOf(s.id)
+        SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id, sl.id)) }, onDismiss = { menuSong = null }, extra = buildList {
+            if (i > 0) add("Mettre en premier" to { moveTo(s.id, 0) })
+            if (i in 0 until sl.songs.lastIndex) add("Mettre en dernier" to { moveTo(s.id, sl.songs.size) })
+            add("Retirer du programme" to { save { it.copy(songs = it.songs - s.id) } })
+        })
+    }
+}
+
+/** Where a song being moved can go. */
+@Composable
+private fun DropStrip(onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 44.dp)
+            .border(BorderStroke(1.dp, Grey), RoundedCornerShape(6.dp)).combinedClickableCompat(onClick),
+        contentAlignment = Alignment.CenterStart,
+    ) { Text("↳ Placer ici", color = Grey, modifier = Modifier.padding(horizontal = 16.dp)) }
 }
 
 /** Songs by carnet tab, or a search over all songs; tap a badge to add it to the set list or take it out. */
