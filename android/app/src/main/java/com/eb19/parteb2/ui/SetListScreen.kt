@@ -166,7 +166,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     menuSong?.let { s ->
         SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id, sl.id)) }, onDismiss = { menuSong = null }, extra = buildList {
             add("Retirer du programme" to { save { it.copy(songs = it.songs - s.id) } })
-        })
+        }, songSettings = false)
     }
 }
 

@@ -340,7 +340,7 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (Str
 /** Long press on a song: everything that is not "open it". */
 @Composable
 fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: () -> Unit,
-             extra: List<Pair<String, () -> Unit>> = emptyList()) {
+             extra: List<Pair<String, () -> Unit>> = emptyList(), songSettings: Boolean = true) {
     val st by lib.state.collectAsState()
     var pickList by remember { mutableStateOf(false) }
     var newList by remember { mutableStateOf(false) }
@@ -354,8 +354,10 @@ fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: 
         add("Télécharger ma partie" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, false)); onDismiss() })
         add("Télécharger toutes les parties" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, true)); onDismiss() })
         add("Ajouter à un programme…" to { pickList = true })
-        add("Ajouter une voix locale (mon PDF)…" to { pickPdf.launch(arrayOf("application/pdf")) })
-        add("Réinitialiser partie, rotation et zoom" to { confirmReset = true })
+        if (songSettings) {
+            add("Ajouter une voix locale (mon PDF)…" to { pickPdf.launch(arrayOf("application/pdf")) })
+            add("Réinitialiser partie, rotation et zoom" to { confirmReset = true })
+        }
         if (s.id in st.played) add("Retirer des morceaux joués" to { lib.update { it.copy(played = it.played - s.id) }; onDismiss() })
     }
     if (!pickList && !newList && localUri == null && !confirmReset) {
