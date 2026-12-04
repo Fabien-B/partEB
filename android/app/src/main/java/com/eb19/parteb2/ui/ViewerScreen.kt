@@ -225,32 +225,38 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
         }
 
         if (bars || (doc == null && c != null && file != null)) {
-            // Top bar: song, part, actions
+            val compact = LocalCompact.current
+            val pageText: @Composable () -> Unit = {
+                doc?.takeIf { it.pageCount > 1 }?.let { Text("page ${page + 1}/${it.pageCount}", modifier = Modifier.padding(end = 10.dp)) }
+            }
+            val actions: @Composable () -> Unit = {
+                Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
+                Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }
+                if (c?.local != null) Btn(if (compact) "Suppr. locale" else "Suppr. voix locale") { lib.removeLocalPart(c.local); resolveTick++ }
+            }
+            // Top bar: song, part, actions (on a narrow screen the actions go on a second line)
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.White).border(BorderStroke(1.dp, Color.Black))) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Btn("‹ Retour") { nav.back() }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(listOfNotNull(song.title, listOfNotNull(song.no?.toString(), m.carnet(song.carnet)?.name).joinToString(" ").ifEmpty { null }).joinToString(" · "),
-                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            fontWeight = FontWeight.Bold, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
                         Text(c?.let { partLabel(it) } ?: "", style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        doc?.takeIf { it.pageCount > 1 }?.let { Text("page ${page + 1}/${it.pageCount}", modifier = Modifier.padding(end = 10.dp)) }
-                        Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
-                        Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }
-                        if (c?.local != null) Btn("Suppr. voix locale") { lib.removeLocalPart(c.local); resolveTick++ }
+                    if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        pageText(); actions()
                     }
                 }
+                if (compact) Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    pageText(); Spacer(Modifier.weight(1f)); actions()
+                }
             }
-            // Bottom bar: every part of the song, one tap away; set list navigation
-            Row(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.White).border(BorderStroke(1.dp, Color.Black)).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (setList != null) Btn("◀ Précédent", enabled = pos > 0) { nav.replace(Screen.Viewer(setList.songs[pos - 1], setList.id)) }
-                val instrument = c?.instrument ?: st.prefs.instrument
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Bottom bar: the parts of my instrument, all parts, set list navigation
+            val instrument = c?.instrument ?: st.prefs.instrument
+            val chips: @Composable (Modifier) -> Unit = { modifier ->
+                Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(instrument, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 4.dp))
                     choices.filter { it.instrument == instrument }.forEach { x ->
@@ -265,11 +271,34 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                         )
                     }
                 }
-                Btn("Toutes les parties…") { picking = true }
+            }
+            val prev: @Composable () -> Unit = {
+                if (setList != null) Btn(if (compact) "◀" else "◀ Précédent", enabled = pos > 0) { nav.replace(Screen.Viewer(setList.songs[pos - 1], setList.id)) }
+            }
+            val next: @Composable () -> Unit = {
                 if (setList != null) {
                     Text("${pos + 1}/${setList.songs.size}", modifier = Modifier.padding(horizontal = 8.dp))
-                    Btn("Suivant ▶", enabled = pos in 0 until setList.songs.lastIndex) { nav.replace(Screen.Viewer(setList.songs[pos + 1], setList.id)) }
+                    Btn(if (compact) "▶" else "Suivant ▶", enabled = pos in 0 until setList.songs.lastIndex) { nav.replace(Screen.Viewer(setList.songs[pos + 1], setList.id)) }
                 }
+            }
+            if (compact) {
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.White).border(BorderStroke(1.dp, Color.Black)).padding(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        chips(Modifier.weight(1f))
+                        Btn("Parties…") { picking = true }
+                    }
+                    if (setList != null) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        prev(); Spacer(Modifier.weight(1f)); next()
+                    }
+                }
+            } else Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.White).border(BorderStroke(1.dp, Color.Black)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                prev()
+                chips(Modifier.weight(1f))
+                Btn("Toutes les parties…") { picking = true }
+                next()
             }
         }
     }
@@ -297,7 +326,7 @@ private fun PartsDialog(
 ) {
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.9f)
+            Modifier.fillMaxWidth(if (LocalCompact.current) 0.98f else 0.92f).fillMaxHeight(0.9f)
                 .border(BorderStroke(2.dp, Color.Black), RoundedCornerShape(16.dp))
                 .background(Color.White, RoundedCornerShape(16.dp)).padding(20.dp),
         ) {
@@ -308,7 +337,11 @@ private fun PartsDialog(
             }
             if (message.isNotEmpty()) Text(message, modifier = Modifier.padding(top = 8.dp))
             val half = (choices.size + 1) / 2
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            if (LocalCompact.current) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                items(choices) { x ->
+                    PartBadge(x, x.key == current?.key, available(x), Modifier.fillMaxWidth().padding(vertical = 4.dp)) { onPick(x) }
+                }
+            } else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 items(half) { i ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PartBadge(choices[i], choices[i].key == current?.key, available(choices[i]), Modifier.weight(1f)) { onPick(choices[i]) }

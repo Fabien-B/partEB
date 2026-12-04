@@ -1,5 +1,9 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +41,12 @@ import androidx.compose.ui.unit.dp
 val Grey = Color(0xFF8A8A8A)
 val LightGrey = Color(0xFFDDDDDD)
 
+/** Screens narrower than this (phones in portrait) use the compact layout. Tablets (the Go 7: 674 dp in portrait) never do. */
+const val COMPACT_WIDTH_DP = 600
+
+/** True on a narrow screen: some screens stack or wrap what sits on one line on a tablet. */
+val LocalCompact = staticCompositionLocalOf { false }
+
 /** E-ink shows no shadow: dialogs get a black frame. */
 val DialogBorder = Modifier.border(BorderStroke(2.dp, Color.Black), RoundedCornerShape(28.dp))
 
@@ -57,8 +67,10 @@ fun EinkTheme(content: @Composable () -> Unit) {
         outline = Color.Black, outlineVariant = Grey,
         error = Color.Black,
     )
-    MaterialTheme(colorScheme = colors, typography = biggerTypography()) {
-        CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
+    // A phone in portrait gets the compact layout; its system font is usually larger already: no extra 15 %.
+    val compact = LocalConfiguration.current.screenWidthDp < COMPACT_WIDTH_DP
+    MaterialTheme(colorScheme = colors, typography = if (compact) Typography() else biggerTypography()) {
+        CompositionLocalProvider(LocalRippleConfiguration provides null, LocalCompact provides compact, content = content)
     }
 }
 
@@ -73,6 +85,14 @@ private fun biggerTypography(f: Float = 1.15f): Typography {
         bodyLarge = t.bodyLarge.big(), bodyMedium = t.bodyMedium.big(), bodySmall = t.bodySmall.big(),
         labelLarge = t.labelLarge.big(), labelMedium = t.labelMedium.big(), labelSmall = t.labelSmall.big(),
     )
+}
+
+/** A row on a tablet; on a narrow screen its items wrap onto more lines instead of being squeezed. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WrapRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (LocalCompact.current) FlowRow(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { content() }
+    else Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 /** A plain bordered button. */

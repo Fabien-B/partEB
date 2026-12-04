@@ -53,6 +53,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
     val importZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) lib.sync.importZip(uri) }
     val m = manifest
     val prefs = st.prefs
+    val compact = LocalCompact.current
     fun setPrefs(f: (Prefs) -> Prefs) = lib.update { it.copy(prefs = f(it.prefs)) }
 
     Column(Modifier.fillMaxSize()) {
@@ -83,9 +84,13 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                 Btn("Mettre à jour", enabled = !status.busy, bold = m == null) { lib.sync.checkForUpdate() }
                 Spacer(Modifier.width(8.dp))
                 Btn("Importer un ZIP…", enabled = !status.busy) { importZip.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) }
-                Spacer(Modifier.width(16.dp))
-                Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                if (!compact) {
+                    Spacer(Modifier.width(16.dp))
+                    Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f))
+                }
             }
+            if (compact && status.message.isNotEmpty())
+                Text(status.message, fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.padding(top = 6.dp))
             Text(
                 (if (m != null) "Bibliothèque version ${m.version} du ${m.date} · ${m.songs.size} morceaux" else "Pas encore de bibliothèque") +
                     (if (st.lastCheck.isNotEmpty()) " · vérifiée le ${st.lastCheck}" else ""),
@@ -111,11 +116,13 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                 }
                 if (prefs.voice != Prefs.VOICE_AUTO && prefs.voice != "1") Text(
                     "Chaque morceau a besoin d’au moins un musicien sur la 1re voix.", color = Grey, modifier = Modifier.padding(top = 4.dp))
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WrapRow(Modifier.padding(top = 8.dp)) {
                     Text("Version", modifier = Modifier.width(120.dp))
                     m.versions.forEach { v ->
-                        RadioButton(prefs.version == v.id, { setPrefs { it.copy(version = v.id) } }, colors = RadioButtonDefaults.colors(selectedColor = Color.Black))
-                        Text(v.name, modifier = Modifier.padding(end = 16.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(prefs.version == v.id, { setPrefs { it.copy(version = v.id) } }, colors = RadioButtonDefaults.colors(selectedColor = Color.Black))
+                            Text(v.name, modifier = Modifier.padding(end = 16.dp))
+                        }
                     }
                 }
 
@@ -142,14 +149,18 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(!st.sync.allInstruments, { lib.update { it.copy(sync = it.sync.copy(allInstruments = false)) } }, colors = RadioButtonDefaults.colors(selectedColor = Color.Black))
-                    Text("Mon instrument seulement", modifier = Modifier.padding(end = 16.dp))
-                    RadioButton(st.sync.allInstruments, { lib.update { it.copy(sync = it.sync.copy(allInstruments = true)) } }, colors = RadioButtonDefaults.colors(selectedColor = Color.Black))
-                    Text("Tous les instruments")
+                WrapRow {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(!st.sync.allInstruments, { lib.update { it.copy(sync = it.sync.copy(allInstruments = false)) } }, colors = RadioButtonDefaults.colors(selectedColor = Color.Black))
+                        Text("Mon instrument seulement", modifier = Modifier.padding(end = 16.dp))
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(st.sync.allInstruments, { lib.update { it.copy(sync = it.sync.copy(allInstruments = true)) } }, colors = RadioButtonDefaults.colors(selectedColor = Color.Black))
+                        Text("Tous les instruments")
+                    }
                 }
                 val missing = remember(m, st.sync, st.prefs, downloaded) { lib.missingForSync() }
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WrapRow(Modifier.padding(top = 8.dp)) {
                     Btn("Télécharger ce qui manque (${missing.size})", enabled = missing.isNotEmpty() && !status.busy) { lib.sync.enqueue(missing) }
                     Spacer(Modifier.width(16.dp))
                     Text("${downloaded.size} PDF sur la tablette · ${mb(remember(downloaded) { lib.usedBytes() })}" +
@@ -158,10 +169,10 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
 
                 // ------------------------------------------------ memory
                 SectionTitle("Mémoire")
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                WrapRow {
                     Btn("Effacer les morceaux joués (${st.played.size})", enabled = st.played.isNotEmpty()) { lib.update { it.copy(played = emptySet()) } }
                     Spacer(Modifier.width(8.dp))
-                    Btn("Oublier partie, rotation et zoom de tous les morceaux", enabled = st.memory.isNotEmpty()) { confirmMemory = true }
+                    Btn(if (compact) "Oublier partie, rotation, zoom" else "Oublier partie, rotation et zoom de tous les morceaux", enabled = st.memory.isNotEmpty()) { confirmMemory = true }
                 }
             }
             Text("partEB ${BuildConfig.VERSION_NAME}", color = Grey, modifier = Modifier.padding(top = 32.dp, bottom = 24.dp))

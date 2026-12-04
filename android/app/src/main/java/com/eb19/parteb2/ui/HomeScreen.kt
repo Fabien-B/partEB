@@ -68,12 +68,24 @@ fun HomeScreen(lib: Library, nav: Nav) {
     var menuSong by remember { mutableStateOf<Song?>(null) }
     val m = manifest ?: return
 
+    val compact = LocalCompact.current
+    // Always laid out (hidden on Programmes) so the header keeps its height when switching tabs.
+    val SearchField: @Composable (Modifier) -> Unit = { modifier ->
+        val hidden = tab == Tab.Lists
+        OutlinedTextField(
+            query, { query = it }, singleLine = true, enabled = !hidden,
+            modifier = modifier.alpha(if (hidden) 0f else 1f),
+            placeholder = { Text("Rechercher : titre ou numéro") },
+            trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
+        )
+    }
+
     Column(Modifier.fillMaxSize()) {
         // Header: library, sync status, actions
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("partEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(
+                if (!compact) Text(
                     "Bibliothèque v${m.version} du ${m.date} · ${state.prefs.instrument}" +
                         (if (status.message.isNotEmpty()) " · ${status.message}" else ""),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -84,6 +96,12 @@ fun HomeScreen(lib: Library, nav: Nav) {
             Spacer(Modifier.width(8.dp))
             Btn("Réglages") { nav.go(Screen.Settings) }
         }
+        if (compact) Text(
+            "v${m.version} · ${state.prefs.instrument}" + (if (status.message.isNotEmpty()) " · ${status.message}" else ""),
+            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Tab.entries.forEach { t ->
                 // The bold label, invisible, reserves the width: tabs do not shift when the selection changes.
@@ -98,18 +116,12 @@ fun HomeScreen(lib: Library, nav: Nav) {
                     Text(t.label, fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.titleMedium)
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            // Always laid out (hidden on Programmes) so the header keeps its height when switching tabs.
-            run {
-                val hidden = tab == Tab.Lists
-                OutlinedTextField(
-                    query, { query = it }, singleLine = true, enabled = !hidden,
-                    modifier = Modifier.weight(1f).alpha(if (hidden) 0f else 1f),
-                    placeholder = { Text("Rechercher : titre ou numéro") },
-                    trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
-                )
+            if (!compact) {
+                Spacer(Modifier.width(16.dp))
+                SearchField(Modifier.weight(1f))
             }
         }
+        if (compact) SearchField(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Black)
 
         when (tab) {
@@ -169,7 +181,8 @@ private fun CarnetTabs(
         val songs = current.third
         val have = songs.count(avail)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$have/${songs.size} disponibles pour ${st.prefs.instrument}", color = Grey, modifier = Modifier.weight(1f))
+            Text(if (LocalCompact.current) "$have/${songs.size} disponibles" else "$have/${songs.size} disponibles pour ${st.prefs.instrument}",
+                color = Grey, modifier = Modifier.weight(1f))
             if (have < songs.size) Btn("Télécharger le carnet") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
         }
         // A new carnet starts at the top.
@@ -221,6 +234,14 @@ private fun BadgeColumns(
 ) {
     val half = (songs.size + 1) / 2
     val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
+    if (LocalCompact.current) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(songs, key = { it.id }) { s ->
+                SongBadge(m, s, st, avail(s), showCarnet, Modifier.fillMaxWidth().padding(vertical = 4.dp), { onOpen(s) }, { onMenu(s) })
+            }
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
         items(half) { i ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -279,9 +300,10 @@ fun SongRow(
         Text(s.no?.toString() ?: "", color = color, modifier = Modifier.width(36.dp), fontWeight = FontWeight.Bold)
         Text(s.title, color = color, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (showCarnet) Text(m.carnet(s.carnet)?.name ?: "", color = Grey, modifier = Modifier.padding(horizontal = 8.dp))
+        val compact = LocalCompact.current
+        if (showCarnet && !compact) Text(m.carnet(s.carnet)?.name ?: "", color = Grey, modifier = Modifier.padding(horizontal = 8.dp))
         if (!s.inCarnets) Text("hors carnets", color = Grey, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
-        if (s.id in st.played) Text("✓ joué", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
+        if (s.id in st.played) Text(if (compact) "✓" else "✓ joué", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
         trailing()
         Text("⋮", modifier = Modifier.combinedClickable(onClick = onLong).padding(horizontal = 12.dp, vertical = 12.dp),
             fontWeight = FontWeight.Bold)

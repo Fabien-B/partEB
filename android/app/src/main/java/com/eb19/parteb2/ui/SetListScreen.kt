@@ -72,6 +72,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     var adding by remember { mutableStateOf(false) }
     var menuSong by remember { mutableStateOf<Song?>(null) }
     val songs = sl.songs.mapNotNull { m.song(it) }
+    val compact = LocalCompact.current
 
     fun save(f: (SetList) -> SetList) = lib.update { s -> s.copy(setlists = s.setlists.map { if (it.id == id) f(it) else it }) }
 
@@ -83,10 +84,10 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${songs.size} morceau" + if (songs.size > 1) "x" else "", color = Grey)
         }
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Btn("Ajouter des morceaux") { adding = true }
+        WrapRow(Modifier.padding(horizontal = 16.dp)) {
+            Btn(if (compact) "Ajouter…" else "Ajouter des morceaux") { adding = true }
             Spacer(Modifier.width(8.dp))
-            Btn("Télécharger ma partie") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
+            Btn(if (compact) "Télécharger" else "Télécharger ma partie") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
             Spacer(Modifier.width(8.dp))
             Btn("Renommer") { renaming = true }
             Spacer(Modifier.width(8.dp))
@@ -176,29 +177,34 @@ private fun AddSongsDialog(m: Manifest, sl: SetList, onToggle: (String) -> Unit,
     var q by remember { mutableStateOf("") }
     val nq = normalize(q)
     val groups = remember(m) { carnetGroups(m) }
+    val compact = LocalCompact.current
     var carnet by remember { mutableStateOf(groups.firstOrNull()?.first ?: "") }
     val songs = if (nq.isNotEmpty()) m.songs.filter { s ->
         normalize(s.title).contains(nq) || s.no?.toString() == nq || normalize("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}").contains(nq)
     }.sortedWith(carnetOrder(m)) else groups.firstOrNull { it.first == carnet }?.third ?: emptyList()
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.92f)
+            Modifier.fillMaxWidth(if (LocalCompact.current) 0.98f else 0.94f).fillMaxHeight(0.92f)
                 .border(BorderStroke(2.dp, Color.Black), RoundedCornerShape(16.dp))
                 .background(Color.White, RoundedCornerShape(16.dp)).padding(20.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Ajouter à « ${sl.name} » · ${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", style = MaterialTheme.typography.titleLarge,
+                Text("Ajouter à « ${sl.name} »" + if (compact) "" else " · ${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Btn("Terminé", bold = true) { onDismiss() }
             }
-            OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Rechercher dans tous les morceaux : titre ou numéro") },
+            OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text(if (compact) "Rechercher : titre ou numéro" else "Rechercher dans tous les morceaux : titre ou numéro") },
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                 trailingIcon = { if (q.isNotEmpty()) TextButton(onClick = { q = "" }) { Text("✕") } })
             CarnetTabRow(groups, if (nq.isEmpty()) carnet else null) { carnet = it; q = "" }
             if (songs.isEmpty()) Text("Aucun morceau pour « $q »", color = Grey, modifier = Modifier.padding(16.dp))
             val half = (songs.size + 1) / 2
             androidx.compose.runtime.key(if (nq.isEmpty()) carnet else "?search") {
-                LazyColumn(Modifier.fillMaxWidth()) {
+                if (compact) LazyColumn(Modifier.fillMaxWidth()) {
+                    items(songs, key = { it.id }) { s ->
+                        PickBadge(m, s, s.id in sl.songs, showCarnet = nq.isNotEmpty(), Modifier.fillMaxWidth().padding(vertical = 4.dp)) { onToggle(s.id) }
+                    }
+                } else LazyColumn(Modifier.fillMaxWidth()) {
                     items(half) { i ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             PickBadge(m, songs[i], songs[i].id in sl.songs, showCarnet = nq.isNotEmpty(), Modifier.weight(1f)) { onToggle(songs[i].id) }
