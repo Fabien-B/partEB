@@ -132,6 +132,14 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                     }
                 }
 
+                // ------------------------------------------------ memory
+                SectionTitle("Mémoire")
+                WrapRow {
+                    Btn("Effacer les morceaux joués (${st.played.size})", enabled = st.played.isNotEmpty()) { lib.update { it.copy(played = emptySet()) } }
+                    Spacer(Modifier.width(8.dp))
+                    Btn(if (compact) "Oublier partie, rotation, zoom" else "Oublier partie, rotation et zoom de tous les morceaux", enabled = st.memory.isNotEmpty()) { confirmMemory = true }
+                }
+
                 // ------------------------------------------------ sync choices
                 SectionTitle("Synchronisation")
                 Text("Les parties choisies ici sont téléchargées à chaque mise à jour. Les autres restent grisées : on peut les télécharger une par une.",
@@ -171,14 +179,6 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                     Spacer(Modifier.width(16.dp))
                     Text("${downloaded.size} PDF sur l’appareil · ${mb(remember(downloaded) { lib.usedBytes() })}" +
                         if (missing.isNotEmpty()) " · encore ${mb(missing.sumOf { it.size ?: 0 })} à télécharger" else "", color = Grey)
-                }
-
-                // ------------------------------------------------ memory
-                SectionTitle("Mémoire")
-                WrapRow {
-                    Btn("Effacer les morceaux joués (${st.played.size})", enabled = st.played.isNotEmpty()) { lib.update { it.copy(played = emptySet()) } }
-                    Spacer(Modifier.width(8.dp))
-                    Btn(if (compact) "Oublier partie, rotation, zoom" else "Oublier partie, rotation et zoom de tous les morceaux", enabled = st.memory.isNotEmpty()) { confirmMemory = true }
                 }
             }
             if (!sourceFirst) sourceSection()
