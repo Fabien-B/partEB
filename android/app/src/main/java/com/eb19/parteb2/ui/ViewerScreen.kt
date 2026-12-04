@@ -244,7 +244,9 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                         Text("reçu ${x.acked.size}/${x.targets.size}", color = if (x.complete) Color.Black else Grey)
                     }
                     Btn(if (compact) "Envoyer" else "Envoyer à tous", bold = true) { lib.group.sendSong(song.id, setList?.id) }
-                } else session?.takeIf { it.song != song.id && m.song(it.song) != null }?.let { x ->
+                }
+                // Back to the song the session is on (sent by a chef, possibly this one).
+                session?.takeIf { it.song != song.id && m.song(it.song) != null }?.let { x ->
                     Btn("↩ Session") { nav.replace(Screen.Viewer(x.song, x.list?.takeIf { id -> st.setlists.any { it.id == id } })) }
                 }
                 Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
