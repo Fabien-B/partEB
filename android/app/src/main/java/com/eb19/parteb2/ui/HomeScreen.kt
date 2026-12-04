@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,21 +86,25 @@ fun HomeScreen(lib: Library, nav: Nav) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Tab.entries.forEach { t ->
-                Text(
-                    t.label,
-                    fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Normal,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .heightIn(min = 44.dp)
+                // The bold label, invisible, reserves the width: tabs do not shift when the selection changes.
+                Box(
+                    Modifier.heightIn(min = 44.dp)
                         .then(if (t == tab) Modifier.background(LightGrey) else Modifier)
-                        .combinedClickable(onClick = { tab = t })
+                        .combinedClickable(onClick = { if (t != tab) query = ""; tab = t })
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(t.label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.alpha(0f))
+                    Text(t.label, fontWeight = if (t == tab) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.titleMedium)
+                }
             }
             Spacer(Modifier.width(16.dp))
-            if (tab != Tab.Lists) {
+            // Always laid out (hidden on Programmes) so the header keeps its height when switching tabs.
+            run {
+                val hidden = tab == Tab.Lists
                 OutlinedTextField(
-                    query, { query = it }, singleLine = true, modifier = Modifier.weight(1f),
+                    query, { query = it }, singleLine = true, enabled = !hidden,
+                    modifier = Modifier.weight(1f).alpha(if (hidden) 0f else 1f),
                     placeholder = { Text("Rechercher : titre ou numéro") },
                     trailingIcon = { if (query.isNotEmpty()) TextButton(onClick = { query = "" }) { Text("✕") } },
                 )
