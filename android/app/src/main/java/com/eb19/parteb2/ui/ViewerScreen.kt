@@ -233,10 +233,10 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                     Column(Modifier.weight(1f)) {
                         Text(listOfNotNull(song.title, listOfNotNull(song.no?.toString(), m.carnet(song.carnet)?.name).joinToString(" ").ifEmpty { null }).joinToString(" · "),
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOfNotNull(c?.let { partLabel(it) }, doc?.let { "page ${page + 1}/${it.pageCount}" }).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall)
+                        Text(c?.let { partLabel(it) } ?: "", style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        doc?.takeIf { it.pageCount > 1 }?.let { Text("page ${page + 1}/${it.pageCount}", modifier = Modifier.padding(end = 10.dp)) }
                         Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
                         Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }
                         if (c?.local != null) Btn("Suppr. voix locale") { lib.removeLocalPart(c.local); resolveTick++ }
