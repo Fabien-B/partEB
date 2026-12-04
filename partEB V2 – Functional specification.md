@@ -35,7 +35,7 @@ General preferences: display name, instrument, voice (optional, may be "ask me e
 
 Resolution order when opening a song:
 
-1. The part last played for this song on this tablet, if still present.
+1. The part last played for this song on this tablet, if still present and for the preferred instrument: the instrument setting comes first, the memory keeps the voice chosen within it. If the song has no part for the preferred instrument, the part chosen last time is reused instead of asking again.
 2. Preferred instrument + preferred voice, if a voice preference is set.
 3. No voice preference, or preferred voice missing for this song: 1st voice, then 2nd, and so on. The app encourages choosing the 1st voice (each song needs at least one player on it) but never enforces it: it simply makes the user aware that other voices exist, with no network check of who plays what.
 4. No part at all for this instrument: ask the user which part to open.

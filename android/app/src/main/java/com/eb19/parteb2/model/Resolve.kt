@@ -56,15 +56,19 @@ fun resolvePart(
     memory: SongMemory?,
     localParts: List<LocalPart> = emptyList(),
 ): Resolution {
-    // 1. The part last played for this song on this tablet, if still present (and its PDF unchanged).
+    // 1. The part last played for this song on this tablet, if still present (and its PDF unchanged), and only if it
+    //    is for my instrument: the instrument setting comes first. Exception: the song has no part for my instrument,
+    //    then the part chosen last time is reused instead of asking again.
+    val hasMine = song.parts.any { it.instrument == prefs.instrument }
+    fun usable(instrument: String) = instrument == prefs.instrument || !hasMine
     if (memory != null && memory.part.isNotEmpty()) {
-        val local = localParts.firstOrNull { localKey(it) == memory.part && it.songId == song.id }
+        val local = localParts.firstOrNull { localKey(it) == memory.part && it.songId == song.id && usable(it.instrument) }
         if (local != null) {
             return Resolution.Open(PartChoice(localKey(local), local.instrument, local.voice, local = local), true,
                 voicesOf(song, local.instrument))
         }
         val p = song.parts.firstOrNull { partKey(it) == memory.part }
-        if (p != null && (memory.sha.isEmpty() || memory.sha == p.sha256)) {
+        if (p != null && usable(p.instrument) && (memory.sha.isEmpty() || memory.sha == p.sha256)) {
             return Resolution.Open(PartChoice(partKey(p), p.instrument, p.voiceName, part = p), true,
                 voicesOf(song, p.instrument))
         }

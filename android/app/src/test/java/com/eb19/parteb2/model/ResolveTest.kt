@@ -59,19 +59,35 @@ class ResolveTest {
         assertEquals("", open(resolvePart(m, song, Prefs(instrument = "Trombone", voice = Prefs.VOICE_ASK), null)).voice)
     }
 
-    @Test fun memoryWinsUnlessPdfChanged() {
+    @Test fun memoryKeepsLastVoiceUnlessPdfChanged() {
         val p = Prefs(instrument = "Trompette")
-        val r = resolvePart(m, song, p, SongMemory("Souba|BC|bw", "SoubaBCbw"))
-        assertEquals("Souba", open(r).instrument)
+        val r = resolvePart(m, song, p, SongMemory("Trompette|2|bw", "Trompette2bw"))
+        assertEquals("2", open(r).voice)
         assertTrue((r as Resolution.Open).fromMemory)
-        val changed = resolvePart(m, song, p, SongMemory("Souba|BC|bw", "old-sha"))
-        assertEquals("Trompette", open(changed).instrument)
+        val changed = resolvePart(m, song, p, SongMemory("Trompette|2|bw", "old-sha"))
+        assertEquals("1", open(changed).voice)
+    }
+
+    @Test fun instrumentSettingBeatsMemory() {
+        // Last played on Souba, now set to Trompette: Trompette opens.
+        val r = resolvePart(m, song, Prefs(instrument = "Trompette"), SongMemory("Souba|BC|bw", "SoubaBCbw"))
+        assertEquals("Trompette", open(r).instrument)
+        assertTrue(!(r as Resolution.Open).fromMemory)
+    }
+
+    @Test fun memoryUsedWhenSongHasNoPartForMyInstrument() {
+        // Flute has no part here: the part chosen last time opens instead of asking again.
+        val r = resolvePart(m, song, Prefs(instrument = "Flute"), SongMemory("Souba|BC|bw", "SoubaBCbw"))
+        assertEquals("Souba", open(r).instrument)
     }
 
     @Test fun memoryOfLocalVoice() {
         val l = LocalPart("abc", "s", "Trompette", "2e, mon arrangement")
         val c = open(resolvePart(m, song, Prefs(instrument = "Trompette"), SongMemory("local:abc"), listOf(l)))
         assertEquals(l, c.local)
+        // A local voice of another instrument does not win over my instrument.
+        val other = LocalPart("x", "s", "Trombone", "perso")
+        assertEquals(null, open(resolvePart(m, song, Prefs(instrument = "Trompette"), SongMemory("local:x"), listOf(other))).local)
     }
 
     @Test fun choicesPutMyInstrumentFirst() {
