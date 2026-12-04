@@ -74,15 +74,6 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     val songs = sl.songs.mapNotNull { m.song(it) }
 
     fun save(f: (SetList) -> SetList) = lib.update { s -> s.copy(setlists = s.setlists.map { if (it.id == id) f(it) else it }) }
-    /** Move a song to slot [slot] (0 = top, size = bottom) of the list as it is shown. */
-    fun moveTo(songId: String, slot: Int) = save { l ->
-        val ids = l.songs.toMutableList()
-        val from = ids.indexOf(songId)
-        if (from < 0) return@save l
-        ids.removeAt(from)
-        ids.add((if (slot > from) slot - 1 else slot).coerceIn(0, ids.size), songId)
-        l.copy(songs = ids)
-    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -173,10 +164,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
         save { if (songId in it.songs) it.copy(songs = it.songs - songId) else it.copy(songs = it.songs + songId) }
     }, onDismiss = { adding = false })
     menuSong?.let { s ->
-        val i = sl.songs.indexOf(s.id)
         SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id, sl.id)) }, onDismiss = { menuSong = null }, extra = buildList {
-            if (i > 0) add("Mettre en premier" to { moveTo(s.id, 0) })
-            if (i in 0 until sl.songs.lastIndex) add("Mettre en dernier" to { moveTo(s.id, sl.songs.size) })
             add("Retirer du programme" to { save { it.copy(songs = it.songs - s.id) } })
         })
     }
