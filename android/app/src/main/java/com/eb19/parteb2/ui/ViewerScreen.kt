@@ -236,7 +236,8 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                     Btn("‹ Retour") { nav.back() }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(song.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(m.carnet(song.carnet)?.let { "${it.name} ${song.no ?: ""}".trim() }, song.title).joinToString(" · "),
+                            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(c?.let { partLabel(it) }, doc?.let { "page ${page + 1}/${it.pageCount}" }).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall)
                     }
@@ -255,10 +256,12 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (setList != null) Btn("◀ Précédent", enabled = pos > 0) { nav.replace(Screen.Viewer(setList.songs[pos - 1], setList.id)) }
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    choices.forEach { x ->
-                        val mine = x.instrument == st.prefs.instrument
-                        val label = if (mine && x.local == null) voiceLabel(x.voice).ifEmpty { x.instrument } else partLabel(x)
+                val instrument = c?.instrument ?: st.prefs.instrument
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(instrument, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 4.dp))
+                    choices.filter { it.instrument == instrument }.forEach { x ->
+                        val label = (voiceLabel(x.voice).ifEmpty { "partie unique" }) + if (x.local != null) " (locale)" else ""
                         Text(
                             label,
                             color = if (available(x)) Color.Black else Grey,
@@ -269,6 +272,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                         )
                     }
                 }
+                Btn("Toutes les parties…") { picking = true }
                 if (setList != null) {
                     Text("${pos + 1}/${setList.songs.size}", modifier = Modifier.padding(horizontal = 8.dp))
                     Btn("Suivant ▶", enabled = pos in 0 until setList.songs.lastIndex) { nav.replace(Screen.Viewer(setList.songs[pos + 1], setList.id)) }

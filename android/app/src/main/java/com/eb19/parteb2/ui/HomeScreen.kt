@@ -4,6 +4,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -116,57 +122,132 @@ fun playable(s: Song, st: LocalState, downloaded: Set<String>): Boolean {
     return pool.any { it.sha256 in downloaded } || st.localParts.any { it.songId == s.id }
 }
 
-private sealed interface Row_ {
-    data class Header(val title: String, val songs: List<Song>) : Row_
-    data class Item(val song: Song) : Row_
-}
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongList(
     lib: Library, m: Manifest, st: LocalState, downloaded: Set<String>, byCarnet: Boolean, query: String,
     onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
 ) {
     val q = normalize(query)
-    val rows = remember(m, byCarnet, q) {
-        val match: (Song) -> Boolean = { s ->
-            q.isEmpty() || normalize(s.title).contains(q) || s.no?.toString() == q ||
-                normalize("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}").contains(q)
-        }
-        val songs = m.songs.filter(match)
-        if (byCarnet) {
-            val out = mutableListOf<Row_>()
-            for (c in m.carnets) {
-                val inC = songs.filter { it.carnet == c.id && it.inCarnets }.sortedWith(carnetOrder(m))
-                if (inC.isNotEmpty()) { out += Row_.Header(c.name, inC); inC.forEach { out += Row_.Item(it) } }
+    val avail: (Song) -> Boolean = { playable(it, st, downloaded) }
+    when {
+        // Search: matches from every carnet, as badges.
+        q.isNotEmpty() -> {
+            val found = remember(m, q) {
+                m.songs.filter { s ->
+                    normalize(s.title).contains(q) || s.no?.toString() == q ||
+                        normalize("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}").contains(q)
+                }.sortedWith(carnetOrder(m))
             }
-            val other = songs.filter { !it.inCarnets || m.carnet(it.carnet) == null }.sortedWith(carnetOrder(m))
-            if (other.isNotEmpty()) { out += Row_.Header("Hors carnets", other); other.forEach { out += Row_.Item(it) } }
-            out
-        } else songs.sortedBy { normalize(it.title) }.map { Row_.Item(it) }
-    }
-    val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
-    LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        items(rows, key = { r -> if (r is Row_.Header) "h:${r.title}" else "s:${(r as Row_.Item).song.id}" }) { r ->
-            when (r) {
-                is Row_.Header -> {
-                    val have = r.songs.count { playable(it, st, downloaded) }
-                    Row(
-                        Modifier.fillMaxWidth().background(LightGrey).padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(r.title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text("$have/${r.songs.size} disponibles", style = MaterialTheme.typography.bodySmall)
-                        if (have < r.songs.size) {
-                            Spacer(Modifier.width(12.dp))
-                            Btn("Télécharger") { lib.sync.enqueue(r.songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
-                        }
-                    }
+            if (found.isEmpty()) Centered { Text("Aucun morceau pour « $query »", color = Grey) }
+            else BadgeColumns(m, found, st, avail, showCarnet = true, onOpen, onMenu)
+        }
+        byCarnet -> CarnetTabs(lib, m, st, avail, onOpen, onMenu)
+        else -> {
+            val songs = remember(m) { m.songs.sortedBy { normalize(it.title) } }
+            val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                items(songs, key = { it.id }) { s ->
+                    SongRow(m, s, st, avail(s), showCarnet = true, onClick = { onOpen(s) }, onLong = { onMenu(s) })
                 }
-                is Row_.Item -> SongRow(m, r.song, st, playable(r.song, st, downloaded), showCarnet = !byCarnet,
-                    onClick = { onOpen(r.song) }, onLong = { onMenu(r.song) })
             }
         }
+    }
+}
+
+/** One carnet at a time: a tab per carnet, its songs as badges. */
+@Composable
+private fun CarnetTabs(
+    lib: Library, m: Manifest, st: LocalState, avail: (Song) -> Boolean,
+    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
+) {
+    val groups = remember(m) {
+        val g = m.carnets.map { c -> Triple(c.id, c.name, m.songs.filter { it.carnet == c.id && it.inCarnets }.sortedWith(carnetOrder(m))) }
+            .filter { it.third.isNotEmpty() }
+        val other = m.songs.filter { !it.inCarnets || m.carnet(it.carnet) == null }.sortedWith(carnetOrder(m))
+        if (other.isNotEmpty()) g + Triple(OTHER, "Hors carnets", other) else g
+    }
+    var selected by rememberSaveable { mutableStateOf(groups.firstOrNull()?.first ?: "") }
+    val current = groups.firstOrNull { it.first == selected } ?: groups.firstOrNull() ?: return
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            groups.forEach { (id, name, _) ->
+                val on = id == current.first
+                Text(
+                    name, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                        .border(BorderStroke(if (on) 2.dp else 1.dp, if (on) Color.Black else Grey), RoundedCornerShape(6.dp))
+                        .background(if (on) LightGrey else Color.White, RoundedCornerShape(6.dp))
+                        .combinedClickableCompat { selected = id }
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                )
+            }
+        }
+        val songs = current.third
+        val have = songs.count(avail)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("$have/${songs.size} disponibles pour ${st.prefs.instrument}", color = Grey, modifier = Modifier.weight(1f))
+            if (have < songs.size) Btn("Télécharger le carnet") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
+        }
+        // A new carnet starts at the top.
+        androidx.compose.runtime.key(current.first) {
+            BadgeColumns(m, songs, st, avail, showCarnet = current.first == OTHER, onOpen, onMenu)
+        }
+    }
+}
+
+private const val OTHER = "?other"
+
+/** Songs as badges on two columns, read down the first column, then the second. */
+@Composable
+private fun BadgeColumns(
+    m: Manifest, songs: List<Song>, st: LocalState, avail: (Song) -> Boolean, showCarnet: Boolean,
+    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
+) {
+    val half = (songs.size + 1) / 2
+    val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
+        items(half) { i ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val left = songs[i]
+                SongBadge(m, left, st, avail(left), showCarnet, Modifier.weight(1f), { onOpen(left) }, { onMenu(left) })
+                val right = songs.getOrNull(i + half)
+                if (right != null) SongBadge(m, right, st, avail(right), showCarnet, Modifier.weight(1f), { onOpen(right) }, { onMenu(right) })
+                else Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SongBadge(
+    m: Manifest, s: Song, st: LocalState, available: Boolean, showCarnet: Boolean, modifier: Modifier,
+    onClick: () -> Unit, onLong: () -> Unit,
+) {
+    val color = if (available) Color.Black else Grey
+    Row(
+        modifier.heightIn(min = 64.dp)
+            .border(BorderStroke(if (available) 1.5.dp else 1.dp, color), RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(s.no?.toString() ?: "–", color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.width(44.dp))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(s.title, color = color, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val sub = listOfNotNull(
+                if (showCarnet) m.carnet(s.carnet)?.name else null,
+                if (!s.inCarnets) "hors carnets" else null,
+            ).joinToString(" · ")
+            if (sub.isNotEmpty()) Text(sub, color = Grey, style = MaterialTheme.typography.bodySmall)
+        }
+        if (s.id in st.played) Text("✓", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+        Text("⋮", fontWeight = FontWeight.Bold, color = color,
+            modifier = Modifier.combinedClickable(onClick = onLong).padding(horizontal = 14.dp, vertical = 18.dp))
     }
 }
 
