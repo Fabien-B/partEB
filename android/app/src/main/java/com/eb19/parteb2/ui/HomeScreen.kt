@@ -161,31 +161,11 @@ private fun CarnetTabs(
     lib: Library, m: Manifest, st: LocalState, avail: (Song) -> Boolean,
     onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
 ) {
-    val groups = remember(m) {
-        val g = m.carnets.map { c -> Triple(c.id, c.name, m.songs.filter { it.carnet == c.id && it.inCarnets }.sortedWith(carnetOrder(m))) }
-            .filter { it.third.isNotEmpty() }
-        val other = m.songs.filter { !it.inCarnets || m.carnet(it.carnet) == null }.sortedWith(carnetOrder(m))
-        if (other.isNotEmpty()) g + Triple(OTHER, "Hors carnets", other) else g
-    }
+    val groups = remember(m) { carnetGroups(m) }
     var selected by rememberSaveable { mutableStateOf(groups.firstOrNull()?.first ?: "") }
     val current = groups.firstOrNull { it.first == selected } ?: groups.firstOrNull() ?: return
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            groups.forEach { (id, name, _) ->
-                val on = id == current.first
-                Text(
-                    name, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.heightIn(min = 48.dp)
-                        .border(BorderStroke(if (on) 2.dp else 1.dp, if (on) Color.Black else Grey), RoundedCornerShape(6.dp))
-                        .background(if (on) LightGrey else Color.White, RoundedCornerShape(6.dp))
-                        .combinedClickableCompat { selected = id }
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                )
-            }
-        }
+        Box(Modifier.padding(horizontal = 12.dp)) { CarnetTabRow(groups, current.first) { selected = it } }
         val songs = current.third
         val have = songs.count(avail)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -200,6 +180,38 @@ private fun CarnetTabs(
 }
 
 private const val OTHER = "?other"
+
+/** (id, name, songs in number order) per carnet, then "Hors carnets". Empty carnets are left out. */
+fun carnetGroups(m: Manifest): List<Triple<String, String, List<Song>>> {
+    val g = m.carnets.map { c -> Triple(c.id, c.name, m.songs.filter { it.carnet == c.id && it.inCarnets }.sortedWith(carnetOrder(m))) }
+        .filter { it.third.isNotEmpty() }
+    val other = m.songs.filter { !it.inCarnets || m.carnet(it.carnet) == null }.sortedWith(carnetOrder(m))
+    return if (other.isNotEmpty()) g + Triple(OTHER, "Hors carnets", other) else g
+}
+
+/** A row of carnet tabs, as on the home screen. [selected] null: none highlighted (e.g. while searching). */
+@Composable
+fun CarnetTabRow(groups: List<Triple<String, String, List<Song>>>, selected: String?, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        groups.forEach { (id, name, _) ->
+            val on = id == selected
+            Box(
+                Modifier.heightIn(min = 48.dp)
+                    .border(BorderStroke(if (on) 2.dp else 1.dp, if (on) Color.Black else Grey), RoundedCornerShape(6.dp))
+                    .background(if (on) LightGrey else Color.White, RoundedCornerShape(6.dp))
+                    .combinedClickableCompat { onSelect(id) }
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.alpha(0f))
+                Text(name, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
 
 /** Songs as badges on two columns, read down the first column then the second, or row by row ([rowFirst]). */
 @Composable
@@ -294,7 +306,7 @@ private fun SetListsTab(lib: Library, nav: Nav, st: LocalState) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(sl.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text("${sl.songs.size} morceaux", color = Grey)
+                    Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey)
                 }
                 HorizontalDivider(color = LightGrey)
             }

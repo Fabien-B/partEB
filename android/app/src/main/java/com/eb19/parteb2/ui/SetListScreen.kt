@@ -1,5 +1,12 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.eb19.parteb2.model.carnetOrder
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -59,7 +66,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
             Spacer(Modifier.width(16.dp))
             Text(sl.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${songs.size} morceaux", color = Grey)
+            Text("${songs.size} morceau" + if (songs.size > 1) "x" else "", color = Grey)
         }
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn("Ajouter des morceaux") { adding = true }
@@ -96,31 +103,65 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     menuSong?.let { s -> SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id, sl.id)) }, onDismiss = { menuSong = null }) }
 }
 
+/** Songs by carnet tab, or a search over all songs; tap a badge to add it to the set list or take it out. */
 @Composable
 private fun AddSongsDialog(m: Manifest, sl: SetList, onToggle: (String) -> Unit, onDismiss: () -> Unit) {
     var q by remember { mutableStateOf("") }
     val nq = normalize(q)
-    val list = m.songs.filter { nq.isEmpty() || normalize(it.title).contains(nq) || it.no?.toString() == nq }.sortedBy { normalize(it.title) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = DialogBorder,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Terminé", fontWeight = FontWeight.Bold) } },
-        title = { Text("Ajouter à « ${sl.name} »") },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Rechercher") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                LazyColumn {
-                    items(list, key = { it.id }) { s ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).combinedClickableCompat { onToggle(s.id) }, verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (s.id in sl.songs) "☑" else "☐", modifier = Modifier.width(32.dp))
-                            Text(s.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}", color = Grey)
+    val groups = remember(m) { carnetGroups(m) }
+    var carnet by remember { mutableStateOf(groups.firstOrNull()?.first ?: "") }
+    val songs = if (nq.isNotEmpty()) m.songs.filter { s ->
+        normalize(s.title).contains(nq) || s.no?.toString() == nq || normalize("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}").contains(nq)
+    }.sortedWith(carnetOrder(m)) else groups.firstOrNull { it.first == carnet }?.third ?: emptyList()
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.92f)
+                .border(BorderStroke(2.dp, Color.Black), RoundedCornerShape(16.dp))
+                .background(Color.White, RoundedCornerShape(16.dp)).padding(20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Ajouter à « ${sl.name} » · ${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Btn("Terminé", bold = true) { onDismiss() }
+            }
+            OutlinedTextField(q, { q = it }, singleLine = true, placeholder = { Text("Rechercher dans tous les morceaux : titre ou numéro") },
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                trailingIcon = { if (q.isNotEmpty()) TextButton(onClick = { q = "" }) { Text("✕") } })
+            CarnetTabRow(groups, if (nq.isEmpty()) carnet else null) { carnet = it; q = "" }
+            if (songs.isEmpty()) Text("Aucun morceau pour « $q »", color = Grey, modifier = Modifier.padding(16.dp))
+            val half = (songs.size + 1) / 2
+            androidx.compose.runtime.key(if (nq.isEmpty()) carnet else "?search") {
+                LazyColumn(Modifier.fillMaxWidth()) {
+                    items(half) { i ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            PickBadge(m, songs[i], songs[i].id in sl.songs, showCarnet = nq.isNotEmpty(), Modifier.weight(1f)) { onToggle(songs[i].id) }
+                            val r = songs.getOrNull(i + half)
+                            if (r != null) PickBadge(m, r, r.id in sl.songs, showCarnet = nq.isNotEmpty(), Modifier.weight(1f)) { onToggle(r.id) }
+                            else Spacer(Modifier.weight(1f))
                         }
-                        HorizontalDivider(color = LightGrey)
                     }
                 }
             }
-        },
-    )
+        }
+    }
+}
+
+@Composable
+private fun PickBadge(m: Manifest, s: Song, inList: Boolean, showCarnet: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.heightIn(min = 60.dp)
+            .border(BorderStroke(if (inList) 3.dp else 1.dp, Color.Black), RoundedCornerShape(8.dp))
+            .background(if (inList) LightGrey else Color.White, RoundedCornerShape(8.dp))
+            .combinedClickableCompat(onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (inList) "☑" else "☐", style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(36.dp))
+        Text(s.no?.toString() ?: "–", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, modifier = Modifier.width(44.dp))
+        Column(Modifier.weight(1f)) {
+            Text(s.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                fontWeight = if (inList) FontWeight.Bold else FontWeight.Normal)
+            val sub = listOfNotNull(if (showCarnet) m.carnet(s.carnet)?.name else null, if (!s.inCarnets) "hors carnets" else null).joinToString(" · ")
+            if (sub.isNotEmpty()) Text(sub, color = Grey, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
