@@ -73,6 +73,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     var menuSong by remember { mutableStateOf<Song?>(null) }
     val songs = sl.songs.mapNotNull { m.song(it) }
     val compact = LocalCompact.current
+    val sending by lib.group.sending.collectAsState()
 
     fun save(f: (SetList) -> SetList) = lib.update { s -> s.copy(setlists = s.setlists.map { if (it.id == id) f(it) else it }) }
 
@@ -92,6 +93,13 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
             Btn("Renommer") { renaming = true }
             Spacer(Modifier.width(8.dp))
             Btn("Supprimer") { deleting = true }
+            if (st.chef) {
+                Spacer(Modifier.width(8.dp))
+                Btn(if (compact) "Envoyer" else "Envoyer à tous", bold = true) { lib.group.sendSetList(sl) }
+                sending?.takeIf { it.what == "setlist" }?.let { x ->
+                    Text(" reçu ${x.acked.size}/${x.targets.size}", color = if (x.complete) Color.Black else Grey)
+                }
+            }
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Black)
         if (songs.isEmpty()) Centered { Text("Programme vide : « Ajouter des morceaux », ou appui long sur un morceau dans les carnets.", color = Grey) }

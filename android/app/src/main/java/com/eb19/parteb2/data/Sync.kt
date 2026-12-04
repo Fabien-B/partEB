@@ -61,7 +61,9 @@ class Sync(private val lib: Library) {
     // ---------------------------------------------------------------- catalogue
 
     /** The address that answered last: downloads go there first. */
-    @Volatile private var activeUrl: String? = null
+    private val _activeUrl = MutableStateFlow<String?>(null)
+    /** The address that answered last (shared with the group when it is on the local network). */
+    val activeUrl: StateFlow<String?> = _activeUrl.asStateFlow()
 
     /**
      * Fetch the manifest (cheap when unchanged) from the first address, or the second if the first does not
@@ -76,7 +78,7 @@ class Sync(private val lib: Library) {
             for ((i, url) in src.urls.withIndex()) {
                 try {
                     val msg = fetchManifest(src, url, quick = i < src.urls.lastIndex)
-                    activeUrl = url
+                    _activeUrl.value = url
                     lib.update { it.copy(lastCheck = Library.now()) }
                     val via = if (src.urls.size > 1) " (${hostOf(url)})" else ""
                     _status.update { it.copy(checking = false, message = msg + via) }
@@ -139,7 +141,7 @@ class Sync(private val lib: Library) {
         try {
             val src = lib.state.value.source
             // The address that answered last first, then the others.
-            val urls = src.urls.sortedBy { if (it == activeUrl) 0 else 1 }
+            val urls = src.urls.sortedBy { if (it == _activeUrl.value) 0 else 1 }
             if (urls.isEmpty()) throw IOException("Aucune adresse de mise à jour")
             var error: Exception? = null
             for ((i, url) in urls.withIndex()) {
@@ -156,7 +158,7 @@ class Sync(private val lib: Library) {
                     } finally {
                         conn.disconnect()
                     }
-                    activeUrl = url
+                    _activeUrl.value = url
                     error = null
                     break
                 } catch (e: Exception) {

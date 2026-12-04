@@ -27,7 +27,13 @@ Sources: the Internet server (live library folder, read-only), a phone serving a
 - Viewer: Android PdfRenderer, pages rendered once at screen size (about 60 ms on the Go 7) and the next one in advance;
   tap left/right or keys (pedals, page buttons) to turn; pinch zoom; rotation; per-song memory (part, rotation, zoom)
   reset when the PDF changes; screen kept on; local voices (own PDF as an extra part).
-- Not yet: LAN group and chef, "report an issue", annotations.
+- LAN group (`model/Group.kt`, unit-tested; `data/GroupLink.kt`): JSON over UDP on port 47319, no server and no
+  connection; runs only while the app is in front. Messages to everyone are broadcast and also sent directly to each
+  known device (Wi-Fi broadcasts get lost). Devices list (chefs first, connected / reconnexion / en veille); a chef
+  (after a confirmation) sends a song (opened at once) or a set list (saved as a copy), acknowledged and repeated
+  until received; late devices get the session song as a banner; a device updating from a phone shares that
+  address ("Utiliser"). `tools/fake_tablets.py` simulates devices from a laptop on the same Wi-Fi.
+- Not yet: "report an issue", annotations.
 
 Test against a local copy: in `../partEB-authoring`, `LIBRARY_ROOT=<unzipped export> PARTEB_READ_PASSWORD=… php -S 127.0.0.1:8766 router.php`,
 then `adb reverse tcp:8766 tcp:8766` and use `http://127.0.0.1:8766/library.php/` as the address on the tablet.

@@ -50,10 +50,24 @@ import com.eb19.parteb2.model.LocalState
 import com.eb19.parteb2.model.Manifest
 import com.eb19.parteb2.model.SetList
 import com.eb19.parteb2.model.Song
+import com.eb19.parteb2.model.Conn
 import com.eb19.parteb2.model.carnetOrder
 import com.eb19.parteb2.model.normalize
 import com.eb19.parteb2.model.partsOfSong
 import java.util.UUID
+
+/** A one-line notice with one action, under the header. */
+@Composable
+fun Banner(text: String, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .border(BorderStroke(1.5.dp, Color.Black), RoundedCornerShape(6.dp)).padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Btn(action, bold = true, onClick = onClick)
+    }
+}
 
 private enum class Tab(val label: String) { Carnets("Carnets"), Az("A – Z"), Lists("Programmes") }
 
@@ -63,6 +77,8 @@ fun HomeScreen(lib: Library, nav: Nav) {
     val state by lib.state.collectAsState()
     val downloaded by lib.downloaded.collectAsState()
     val status by lib.sync.status.collectAsState()
+    val peers by lib.group.peers.collectAsState()
+    val session by lib.group.session.collectAsState()
     var tab by rememberSaveable { mutableStateOf(Tab.Carnets) }
     var query by rememberSaveable { mutableStateOf("") }
     var menuSong by remember { mutableStateOf<Song?>(null) }
@@ -84,7 +100,8 @@ fun HomeScreen(lib: Library, nav: Nav) {
         // Header: library, sync status, actions
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("partEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                // On a phone the buttons need the room; the status line below says it all.
+                if (!compact) Text("partEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 if (!compact) Text(
                     "Bibliothèque v${m.version} du ${m.date} · ${state.prefs.instrument}" +
                         (if (status.message.isNotEmpty()) " · ${status.message}" else ""),
@@ -92,7 +109,10 @@ fun HomeScreen(lib: Library, nav: Nav) {
                     fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal,
                 )
             }
-            Btn("Mettre à jour", enabled = !status.busy) { lib.sync.checkForUpdate() }
+            Btn(if (compact) "Màj" else "Mettre à jour", enabled = !status.busy) { lib.sync.checkForUpdate() }
+            Spacer(Modifier.width(8.dp))
+            val others = peers.count { !it.me && it.conn == Conn.Connected }
+            Btn(if (others > 0) "Groupe · $others" else "Groupe", bold = state.chef) { nav.go(Screen.Group) }
             Spacer(Modifier.width(8.dp))
             Btn("Réglages") { nav.go(Screen.Settings) }
         }
@@ -102,6 +122,23 @@ fun HomeScreen(lib: Library, nav: Nav) {
             fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
+        // The session song (sent by a chef), one tap away.
+        session?.let { s ->
+            m.song(s.song)?.let { song ->
+                Banner("Morceau de la session : ${song.title}" + (if (s.fromName.isNotEmpty()) " (par ${s.fromName})" else ""), "Ouvrir") {
+                    nav.go(Screen.Viewer(song.id, s.list?.takeIf { id -> state.setlists.any { it.id == id } }))
+                }
+            }
+        }
+        // Another device updates from a phone on this Wi-Fi: offer to do the same.
+        val relay = peers.firstNotNullOfOrNull { p -> p.relay?.takeIf { !p.me && it !in state.source.urls } }
+        if (relay != null) Banner("Bibliothèque disponible sur le réseau local (${java.net.URI(relay).host})", "Utiliser") {
+            lib.update { st ->
+                val first = st.source.url.trim()
+                st.copy(source = st.source.copy(url = relay, url2 = if (first.isNotEmpty() && first != relay) first else st.source.url2))
+            }
+            lib.sync.checkForUpdate()
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Tab.entries.forEach { t ->
                 // The bold label, invisible, reserves the width: tabs do not shift when the selection changes.

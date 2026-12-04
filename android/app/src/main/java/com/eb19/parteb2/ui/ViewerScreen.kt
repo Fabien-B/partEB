@@ -87,6 +87,14 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
     var resolveTick by remember { mutableIntStateOf(0) }
 
     // Which part to open (spec resolution order). Reads the live state, not the last composed one.
+    // The others see which song is on screen.
+    DisposableEffect(song.id) {
+        lib.group.setCurrentSong(song.id)
+        onDispose { lib.group.setCurrentSong(null) }
+    }
+    val session by lib.group.session.collectAsState()
+    val sending by lib.group.sending.collectAsState()
+
     LaunchedEffect(song.id, resolveTick) {
         val now = lib.state.value
         lib.markPlayed(song.id)
@@ -230,6 +238,15 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                 doc?.takeIf { it.pageCount > 1 }?.let { Text("page ${page + 1}/${it.pageCount}", modifier = Modifier.padding(end = 10.dp)) }
             }
             val actions: @Composable () -> Unit = {
+                if (st.chef) {
+                    // Who has received the song this chef sent last (if it is this one).
+                    sending?.takeIf { it.what == "song" && session?.mid == it.mid && session?.song == song.id }?.let { x ->
+                        Text("reçu ${x.acked.size}/${x.targets.size}", color = if (x.complete) Color.Black else Grey)
+                    }
+                    Btn(if (compact) "Envoyer" else "Envoyer à tous", bold = true) { lib.group.sendSong(song.id, setList?.id) }
+                } else session?.takeIf { it.song != song.id && m.song(it.song) != null }?.let { x ->
+                    Btn("↩ Session") { nav.replace(Screen.Viewer(x.song, x.list?.takeIf { id -> st.setlists.any { it.id == id } })) }
+                }
                 Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
                 Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }
                 if (c?.local != null) Btn(if (compact) "Suppr. locale" else "Suppr. voix locale") { lib.removeLocalPart(c.local); resolveTick++ }

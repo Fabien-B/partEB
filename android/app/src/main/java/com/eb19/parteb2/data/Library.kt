@@ -47,11 +47,17 @@ class Library(private val ctx: Context) {
     private val _state = MutableStateFlow(loadState())
     val state: StateFlow<LocalState> = _state.asStateFlow()
 
+    init {
+        // A random id for the LAN group, made once.
+        if (_state.value.deviceId.isEmpty()) update { it.copy(deviceId = UUID.randomUUID().toString()) }
+    }
+
     /** sha256 of every PDF present in pdfs/. */
     private val _downloaded = MutableStateFlow(scanPdfs())
     val downloaded: StateFlow<Set<String>> = _downloaded.asStateFlow()
 
     val sync = Sync(this)
+    val group = GroupLink(this, ctx)
 
     private fun loadManifest(): Manifest? =
         runCatching { if (catalogueFile.exists()) parseManifest(catalogueFile.readText()) else null }.getOrNull()

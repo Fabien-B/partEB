@@ -29,6 +29,17 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && lib.state.value.source.password.isNotEmpty()) lib.sync.checkForUpdate()
     }
 
+    // The LAN group only runs while the app is in front (no background traffic, no wake lock).
+    override fun onStart() {
+        super.onStart()
+        lib.group.start()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) lib.group.stop()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val h = Keys.handler
         if (h != null && h(event)) return true

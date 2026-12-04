@@ -15,6 +15,10 @@ data class LocalState(
     /** Songs already played, shown in the lists until reset. */
     val played: Set<String> = emptySet(),
     val lastCheck: String = "",
+    /** Random id of this device in the LAN group. */
+    val deviceId: String = "",
+    /** This device is a chef of the LAN group. */
+    val chef: Boolean = false,
 )
 
 @Serializable

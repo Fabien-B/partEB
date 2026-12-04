@@ -10,13 +10,18 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import com.eb19.parteb2.data.GroupEvent
 import com.eb19.parteb2.data.Library
+import android.widget.Toast
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 
 sealed interface Screen {
     data object Home : Screen
     data object Settings : Screen
     data class Viewer(val songId: String, val setListId: String? = null) : Screen
     data class SetListDetail(val id: String) : Screen
+    data object Group : Screen
 }
 
 /** Simple screen stack; Back pops. */
@@ -45,6 +50,24 @@ fun AppRoot(lib: Library) {
     }
     // Back is ignored on the welcome screen until there is a library and an instrument.
     BackHandler(enabled = nav.stack.size > 1) { if (manifest != null && state.prefs.instrument.isNotEmpty()) nav.back() }
+    // A chef sent a song: open it (in place of the song on screen, if any). A set list: say so.
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) {
+        lib.group.events.collect { e ->
+            when (e) {
+                is GroupEvent.Open -> {
+                    val ready = lib.manifest.value?.song(e.song) != null && lib.state.value.prefs.instrument.isNotEmpty()
+                    if (ready) {
+                        val list = e.list?.takeIf { id -> lib.state.value.setlists.any { it.id == id } }
+                        val target = Screen.Viewer(e.song, list)
+                        if (nav.current is Screen.Viewer) nav.replace(target) else nav.go(target)
+                    }
+                }
+                is GroupEvent.SetListReceived -> Toast.makeText(ctx,
+                    "Programme « ${e.name} » reçu" + (if (e.fromName.isNotEmpty()) " de ${e.fromName}" else ""), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     // The song list keeps its tab, search and scroll while a song is open.
     val saved = rememberSaveableStateHolder()
     EinkTheme {
@@ -53,6 +76,7 @@ fun AppRoot(lib: Library) {
                 Screen.Home -> saved.SaveableStateProvider("home") { HomeScreen(lib, nav) }
                 Screen.Settings -> SettingsScreen(lib, nav, firstRunNow = manifest == null || state.prefs.instrument.isEmpty())
                 is Screen.Viewer -> ViewerScreen(lib, nav, s)
+                Screen.Group -> GroupScreen(lib, nav)
                 is Screen.SetListDetail -> saved.SaveableStateProvider("list:${s.id}") { SetListScreen(lib, nav, s.id) }
             }
         }
