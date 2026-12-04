@@ -8,6 +8,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.eb19.parteb2.model.carnetOrder
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,8 +62,11 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     val downloaded by lib.downloaded.collectAsState()
     val m = manifest ?: return
     val sl = st.setlists.firstOrNull { it.id == id } ?: run { nav.back(); return }
-    /** Id of the song being moved: tap a "Placer ici" strip to put it there. */
-    var moving by remember { mutableStateOf<String?>(null) }
+    // Drag to reorder: the song being dragged by its handle, how far it is from its slot, and the order while dragging.
+    var dragId by remember { mutableStateOf<String?>(null) }
+    var dragDy by remember { mutableFloatStateOf(0f) }
+    val order = remember { mutableStateListOf<String>() }
+    val listState = rememberLazyListState()
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -90,24 +103,67 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
         }
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Black)
         if (songs.isEmpty()) Centered { Text("Programme vide : « Ajouter des morceaux », ou appui long sur un morceau dans les carnets.", color = Grey) }
-        val mi = songs.indexOfFirst { it.id == moving }
-        if (mi >= 0) Text("Touchez « Placer ici » à l’endroit voulu, ou de nouveau ⠿ pour annuler.",
-            fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
-            // Slots k = 0..size: before song k. The slots right above and below the moving song would not move it.
-            fun slot(k: Int) = mi >= 0 && k != mi && k != mi + 1
-            itemsIndexed(songs, key = { _, s -> s.id }) { i, s ->
-                if (slot(i)) DropStrip { moveTo(moving!!, i); moving = null }
-                Box(if (s.id == moving) Modifier.border(BorderStroke(3.dp, Color.Black)) else Modifier) {
+        val ids = songs.map { it.id }
+        LaunchedEffect(ids, dragId) { if (dragId == null && order.toList() != ids) { order.clear(); order.addAll(ids) } }
+
+        /** When the dragged row's centre is over another row, they swap places; the dragged row stays under the finger. */
+        fun swapIfNeeded() {
+            val d = dragId ?: return
+            val items = listState.layoutInfo.visibleItemsInfo
+            val me = items.firstOrNull { it.key == d } ?: return
+            val centre = me.offset + dragDy + me.size / 2f
+            val target = items.firstOrNull { it.key != d && it.key is String && centre > it.offset && centre < it.offset + it.size } ?: return
+            val from = order.indexOf(d)
+            val to = order.indexOf(target.key as String)
+            if (from < 0 || to < 0) return
+            order.removeAt(from); order.add(to, d)
+            val newTop = if (to > from) target.offset + target.size - me.size else target.offset
+            dragDy += me.offset - newTop
+        }
+        fun endDrag() {
+            if (dragId != null) save { l -> l.copy(songs = order.toList() + l.songs.filter { it !in order }) }
+            dragId = null; dragDy = 0f
+        }
+        // Near the top or bottom edge while dragging: scroll, keeping the row under the finger.
+        LaunchedEffect(dragId) {
+            while (dragId != null) {
+                val info = listState.layoutInfo
+                val me = info.visibleItemsInfo.firstOrNull { it.key == dragId }
+                if (me != null) {
+                    val top = me.offset + dragDy
+                    val edge = 60f
+                    val step = when {
+                        top + me.size > info.viewportEndOffset - edge -> 24f
+                        top < info.viewportStartOffset + edge -> -24f
+                        else -> 0f
+                    }
+                    if (step != 0f) { val done = listState.scrollBy(step); dragDy += done; swapIfNeeded() }
+                }
+                delay(40)
+            }
+        }
+        val byId = songs.associateBy { it.id }
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
+            items(order.toList().filter { it in byId }, key = { it }) { sid ->
+                val s = byId.getValue(sid)
+                val dragged = sid == dragId
+                Box(
+                    if (dragged) Modifier.zIndex(1f).graphicsLayer { translationY = dragDy }
+                        .background(Color.White).border(BorderStroke(3.dp, Color.Black))
+                    else Modifier,
+                ) {
                     SongRow(m, s, st, playable(s, st, downloaded), showCarnet = true,
-                        onClick = { if (mi >= 0) moving = null else nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s }) {
-                        Text("⠿", style = MaterialTheme.typography.headlineSmall, fontWeight = if (s.id == moving) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier.combinedClickableCompat { moving = if (moving == s.id) null else s.id }
-                                .padding(horizontal = 18.dp, vertical = 8.dp))
+                        onClick = { nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s }) {
+                        Text("≡", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.pointerInput(sid) {
+                                detectDragGestures(
+                                    onDragStart = { dragId = sid; dragDy = 0f },
+                                    onDragEnd = { endDrag() }, onDragCancel = { endDrag() },
+                                ) { change, amount -> change.consume(); dragDy += amount.y; swapIfNeeded() }
+                            }.padding(horizontal = 20.dp, vertical = 6.dp))
                     }
                 }
             }
-            if (slot(songs.size)) item(key = "?end") { DropStrip { moveTo(moving!!, songs.size); moving = null } }
         }
     }
     if (renaming) NameDialog("Renommer le programme", sl.name, onDismiss = { renaming = false }) { n -> save { it.copy(name = n) } }
@@ -124,16 +180,6 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
             add("Retirer du programme" to { save { it.copy(songs = it.songs - s.id) } })
         })
     }
-}
-
-/** Where a song being moved can go. */
-@Composable
-private fun DropStrip(onClick: () -> Unit) {
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 44.dp)
-            .border(BorderStroke(1.dp, Grey), RoundedCornerShape(6.dp)).combinedClickableCompat(onClick),
-        contentAlignment = Alignment.CenterStart,
-    ) { Text("↳ Placer ici", color = Grey, modifier = Modifier.padding(horizontal = 16.dp)) }
 }
 
 /** Songs by carnet tab, or a search over all songs; tap a badge to add it to the set list or take it out. */
