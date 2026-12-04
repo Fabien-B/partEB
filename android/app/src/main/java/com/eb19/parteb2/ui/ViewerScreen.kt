@@ -229,7 +229,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                     Btn("‹ Retour") { nav.back() }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(listOfNotNull(m.carnet(song.carnet)?.let { "${it.name} ${song.no ?: ""}".trim() }, song.title).joinToString(" · "),
+                        Text(listOfNotNull(song.title, listOfNotNull(song.no?.toString(), m.carnet(song.carnet)?.name).joinToString(" ").ifEmpty { null }).joinToString(" · "),
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(listOfNotNull(c?.let { partLabel(it) }, doc?.let { "page ${page + 1}/${it.pageCount}" }).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall)
