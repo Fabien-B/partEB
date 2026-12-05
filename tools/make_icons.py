@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Make the black & white launcher icon (e-ink tablets) from V1's icon drawing, with 4 thicker staff lines.
+"""Make the launcher icons from V1's icon, with 4 thicker staff lines instead of 5.
 
-    python3 tools/make_bw_icon.py ../parteb/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp android/app/src/main/res
+    python3 tools/make_icons.py ../parteb/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp android/app/src/main/res
 
-Writes mipmap-*/ic_launcher_bw_foreground.webp (adaptive icon foreground: the drawing in black, filling 85% of the
-visible 72 dp, since the Onyx launcher draws its own frame on the edge of that area).
+Writes the adaptive icon foregrounds:
+  mipmap-*/ic_launcher_foreground.webp     colour: V1's layout, white drawing on the green square
+  mipmap-*/ic_launcher_bw_foreground.webp  black & white (e-ink tablets): the drawing in black, filling 85% of the
+                                           visible 72 dp, since the Onyx launcher draws its own frame on its edge
 """
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -13,11 +15,21 @@ STAFF = [(66, 69), (80, 84), (94, 98), (109, 112), (123, 126)]   # rows of the 5
 NOTE_BOX = (70, 45, 130, 130)                                    # the note (head, stem, flag) is inside
 FILL = 0.85   # share of the visible 72 dp the drawing fills
 
-def glyph(src, lines=4, thick=4.5):
+DENSITIES = {'mdpi': 108, 'hdpi': 162, 'xhdpi': 216, 'xxhdpi': 324, 'xxxhdpi': 432}   # adaptive canvas, 108 dp
+GREEN = (144, 189, 59)   # V1's square
+
+
+def drawing(src):
+    """V1's white drawing as a mask, and where it sits on the 432 px canvas."""
     fg = Image.open(src).convert('RGBA')
     r, g, b, a = fg.split()
     mask = ImageChops.multiply(b.point(lambda v: max(0, min(255, round((v - 60) * 255 / 195)))), a)
-    gl = mask.crop(mask.point(lambda v: 255 if v > 40 else 0).getbbox())
+    box = mask.point(lambda v: 255 if v > 40 else 0).getbbox()
+    return mask.crop(box), box
+
+
+def glyph(src, lines=4, thick=4.5):
+    gl, _ = drawing(src)
     if lines == 5:
         return gl
     W, H = gl.size
@@ -56,11 +68,25 @@ def glyph(src, lines=4, thick=4.5):
     return out.point(lambda v: max(0, min(255, round((v - 50) * 255 / 160))))   # no grey leftovers
 
 
+def colour(src, gl):
+    """V1's foreground (green square, white drawing) with the new drawing in the same place, 432 px."""
+    fg = Image.open(src).convert('RGBA')
+    _, box = drawing(src)
+    out = fg.copy()
+    ImageDraw.Draw(out).rectangle((box[0] - 2, box[1] - 2, box[2] + 1, box[3] + 1), fill=GREEN + (255,))
+    white = Image.new('RGBA', gl.size, (255, 255, 255, 255))
+    out.paste(white, box[:2], gl)
+    return out
+
+
 def main():
     import sys
     src, res = sys.argv[1], sys.argv[2]
     gl = glyph(src)
-    for d, px in {'mdpi': 108, 'hdpi': 162, 'xhdpi': 216, 'xxhdpi': 324, 'xxxhdpi': 432}.items():
+    big = colour(src, gl)
+    for d, px in DENSITIES.items():
+        big.resize((px, px), Image.LANCZOS).save(f'{res}/mipmap-{d}/ic_launcher_foreground.webp', 'WEBP', lossless=True)
+    for d, px in DENSITIES.items():
         k = px * 72 / 108 * FILL / max(gl.size)
         gw, gh = round(gl.width * k), round(gl.height * k)
         m = gl.resize((gw, gh), Image.LANCZOS).point(lambda v: max(0, min(255, round((v - 40) * 255 / 175))))

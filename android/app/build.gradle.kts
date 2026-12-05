@@ -15,7 +15,7 @@ android {
         applicationId = "com.eb19.parteb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
+        versionCode = 11
         versionName = "2.0.0"
     }
 
