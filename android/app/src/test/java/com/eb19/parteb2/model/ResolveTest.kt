@@ -106,6 +106,20 @@ class ResolveTest {
         assertEquals(5, jauneAll.size)   // 2 trumpet + trombone + 2 souba, black & white only
     }
 
+    @Test fun outsideCarnetsOnlyWhenAsked() {
+        val dropped = song.copy(id = "d", inCarnets = false, parts = listOf(part("Trompette", "1", sha = "d1").copy(path = "d.pdf")))
+        val loose = song.copy(id = "l", carnet = null, no = null, inCarnets = false, parts = listOf(part("Trompette", "1", sha = "l1").copy(path = "l.pdf")))
+        val mm = m.copy(songs = listOf(song, dropped, loose))
+        val prefs = Prefs(instrument = "Trompette")
+        val off = partsToSync(mm, prefs, SyncChoices()).map { it.path }
+        assertTrue("d.pdf" !in off && "l.pdf" !in off)
+        val on = partsToSync(mm, prefs, SyncChoices(outsideCarnets = true)).map { it.path }
+        assertTrue("d.pdf" in on && "l.pdf" in on && "x/Trompette-1-bw.pdf" in on)
+        // independent of the carnets chosen
+        val onlyOutside = partsToSync(mm, prefs, SyncChoices(carnets = emptySet(), outsideCarnets = true)).map { it.path }
+        assertEquals(setOf("d.pdf", "l.pdf"), onlyOutside.toSet())
+    }
+
     @Test fun normalizeStripsAccents() {
         assertEquals("flute a bec", normalize("Flûte à bec!"))
     }

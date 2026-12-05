@@ -162,6 +162,11 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                             Text(c.name, modifier = Modifier.padding(end = 12.dp))
                         }
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(st.sync.outsideCarnets, { on -> lib.update { it.copy(sync = it.sync.copy(outsideCarnets = on)) } },
+                            colors = CheckboxDefaults.colors(checkedColor = Color.Black))
+                        Text("Hors carnets", modifier = Modifier.padding(end = 12.dp))
+                    }
                 }
                 WrapRow {
                     Row(verticalAlignment = Alignment.CenterVertically) {

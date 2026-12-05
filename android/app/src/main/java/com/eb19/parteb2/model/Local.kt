@@ -40,6 +40,8 @@ data class SyncChoices(
     /** Carnet ids to sync; null = all carnets (also the ones added later). */
     val carnets: Set<String>? = null,
     val allInstruments: Boolean = false,
+    /** Also the songs outside the carnets ("Hors carnets"). Off by default: they are rarely played. */
+    val outsideCarnets: Boolean = false,
 )
 
 @Serializable

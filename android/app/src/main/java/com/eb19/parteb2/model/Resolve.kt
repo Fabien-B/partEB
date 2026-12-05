@@ -104,9 +104,10 @@ fun choicesOf(m: Manifest, song: Song, prefs: Prefs, localParts: List<LocalPart>
     return out
 }
 
-/** Is a song covered by the sync choices? Only songs "in carnets" count. */
+/** Is a song covered by the sync choices? A song in a carnet if that carnet is chosen; one outside the carnets if asked. */
 fun songSynced(song: Song, sync: SyncChoices): Boolean =
-    song.inCarnets && song.carnet != null && (sync.carnets == null || song.carnet in sync.carnets)
+    if (song.inCarnets && song.carnet != null) sync.carnets == null || song.carnet in sync.carnets
+    else sync.outsideCarnets
 
 /** The parts the sync choices ask for: chosen carnets, my instrument (or all), preferred version. */
 fun partsToSync(m: Manifest, prefs: Prefs, sync: SyncChoices): List<Part> {

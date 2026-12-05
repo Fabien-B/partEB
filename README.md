@@ -19,7 +19,7 @@ Sources: the Internet server (live library folder, read-only), a phone serving a
 
 - Library: catalogue sync from the server (`library.php/`) or a phone (any static server of an unzipped export);
   two addresses, the second used when the first does not answer;
-  checks with ETag, PDFs verified by sha256 and stored once; ZIP import (offline); sync choices (carnets, my instrument or all,
+  checks with ETag, PDFs verified by sha256 and stored once; ZIP import (offline); sync choices (carnets, songs outside the carnets (off by default), my instrument or all,
   B&W or colour) and download on request (part, song, carnet, set list); parts not on the tablet are greyed out.
 - Browsing: carnets, A–Z, search (title or number, accents ignored), set lists (create, add, reorder, rename, delete;
   the ones published with the library are read-only and can be copied),
