@@ -5,7 +5,7 @@ The authoring tool and the server side live in `../partEB-authoring` (GitHub `pa
 
 | Folder | Content |
 | --- | --- |
-| `android/` | Tablet app, Kotlin + Jetpack Compose, `com.eb19.parteb2` (installs next to V1 `com.eb19.parteb`) |
+| `android/` | Tablet app, Kotlin + Jetpack Compose, `com.eb19.parteb`, named PartEB: installs as an update over V1 (0.2.6) |
 | `tools/` | Test helpers (e.g. a fake tablet for LAN tests) |
 | `docs/samples/` | Real manifests (v44): `server_manifest.json` is the library folder's, `manifest-v44-…` an old-style export |
 
@@ -45,8 +45,13 @@ Needs the Android SDK in `~/Android/Sdk` (`android/local.properties`) and a JDK 
 ```sh
 cd android
 export JAVA_HOME=/snap/android-studio/current/jbr
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk   # the APK to hand out
 ```
+
+Signing: release builds use the debug key of this laptop (`~/.android/debug.keystore`), the key V1 was signed
+with. Keep a backup of that file: without it, a new version can no longer install over the one on the tablets
+(they would have to uninstall first). Each release needs a higher `versionCode` (8 for 2.0.0).
+Nothing from V1 is carried over: after the update, each device starts at the welcome screen.
 
 Versions: Gradle 9.9, Android Gradle plugin 9.5 (built-in Kotlin), Kotlin 2.5, compileSdk 37.2, targetSdk 36, minSdk 26.

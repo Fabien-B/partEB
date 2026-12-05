@@ -90,7 +90,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!firstRun) { Btn("‹ Retour") { nav.back() }; Spacer(Modifier.width(16.dp)) }
-            Text(if (firstRun) "Bienvenue dans partEB" else "Réglages", style = MaterialTheme.typography.headlineSmall,
+            Text(if (firstRun) "Bienvenue dans PartEB" else "Réglages", style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             if (firstRun) Btn("Commencer", enabled = m != null && prefs.instrument.isNotEmpty(), bold = true) { nav.back() }
         }
@@ -182,7 +182,7 @@ fun SettingsScreen(lib: Library, nav: Nav, firstRunNow: Boolean) {
                 }
             }
             if (!sourceFirst) sourceSection()
-            Text("partEB ${BuildConfig.VERSION_NAME}", color = Grey, modifier = Modifier.padding(top = 32.dp, bottom = 24.dp))
+            Text("PartEB ${BuildConfig.VERSION_NAME}", color = Grey, modifier = Modifier.padding(top = 32.dp, bottom = 24.dp))
         }
     }
 

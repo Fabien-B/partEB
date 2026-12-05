@@ -16,12 +16,17 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
+            android:exported="false" />
+        <!-- V1's launcher entry, same component name: home-screen shortcuts made with V1 keep working -->
+        <activity-alias
+            android:name="com.eb19.parteb.MainActivity"
+            android:targetActivity=".MainActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 
 </manifest>

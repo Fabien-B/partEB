@@ -55,7 +55,7 @@ fun GroupScreen(lib: Library, nav: Nav) {
         }
         Text(
             if (!running) "Groupe arrêté (application en arrière-plan)."
-            else "Les appareils sur le même Wi-Fi avec partEB ouvert apparaissent ici, sans rien faire." +
+            else "Les appareils sur le même Wi-Fi avec PartEB ouvert apparaissent ici, sans rien faire." +
                 if (st.chef) " Chef : « Envoyer à tous » dans un morceau ou un programme." else "",
             color = Grey, modifier = Modifier.padding(horizontal = 16.dp),
         )
@@ -67,7 +67,7 @@ fun GroupScreen(lib: Library, nav: Nav) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(peers, key = { it.id }) { p -> PeerRow(m, p, compact) }
             if (peers.size <= 1 && running) item {
-                Text("Aucun autre appareil pour l’instant. Vérifier qu’ils sont sur le même Wi-Fi, avec partEB ouvert.",
+                Text("Aucun autre appareil pour l’instant. Vérifier qu’ils sont sur le même Wi-Fi, avec PartEB ouvert.",
                     color = Grey, modifier = Modifier.padding(16.dp))
             }
         }

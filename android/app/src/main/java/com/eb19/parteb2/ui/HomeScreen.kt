@@ -101,7 +101,7 @@ fun HomeScreen(lib: Library, nav: Nav) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 // On a phone the buttons need the room; the status line below says it all.
-                if (!compact) Text("partEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (!compact) Text("PartEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 if (!compact) Text(
                     "Bibliothèque v${m.version} du ${m.date} · ${state.prefs.instrument}" +
                         (if (status.message.isNotEmpty()) " · ${status.message}" else ""),

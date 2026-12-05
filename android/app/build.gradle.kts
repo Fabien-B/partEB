@@ -11,16 +11,20 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.eb19.parteb2"   // V1 (com.eb19.parteb) stays installed alongside
+        // Same id and signing key as V1 (versionCode 7, 0.2.6): V2 installs as an update over it.
+        applicationId = "com.eb19.parteb"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0.0-dev"
+        versionCode = 8
+        versionName = "2.0.0"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // V1 was signed with the debug key of the build laptop (~/.android/debug.keystore): updates need that
+            // same key. Back that file up; without it, devices must uninstall before installing a new version.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
