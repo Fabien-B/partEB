@@ -16,6 +16,7 @@ class PartEbApp : Application() {
     override fun onCreate() {
         super.onCreate()
         library = Library(this)
+        LauncherIcon.apply(this)
     }
 }
 
