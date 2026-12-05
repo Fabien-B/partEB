@@ -114,6 +114,39 @@ interface LibraryDao {
 
     @Query(
         """
+        SELECT
+            songs.id,
+            songs.title,
+            books.name AS bookName,
+            book_songs.no AS bookNo,
+            (
+                SELECT original_books.name
+                FROM original_book_songs
+                INNER JOIN books AS original_books ON original_books.id = original_book_songs.bookId
+                WHERE original_book_songs.songId = songs.id
+                ORDER BY original_book_songs.no, original_books.name COLLATE NOCASE
+                LIMIT 1
+            ) AS originalBookName,
+            (
+                SELECT original_book_songs.no
+                FROM original_book_songs
+                INNER JOIN books AS original_books ON original_books.id = original_book_songs.bookId
+                WHERE original_book_songs.songId = songs.id
+                ORDER BY original_book_songs.no, original_books.name COLLATE NOCASE
+                LIMIT 1
+            ) AS originalBookNo
+        FROM songs
+        LEFT JOIN book_songs ON songs.id = book_songs.songId
+        LEFT JOIN books ON books.id = book_songs.bookId
+        WHERE songs.id = :songId
+        ORDER BY book_songs.no, books.name COLLATE NOCASE
+        LIMIT 1
+        """
+    )
+    fun observeSongListItem(songId: String): Flow<SongListItem?>
+
+    @Query(
+        """
         SELECT parts.*, EXISTS(
             SELECT 1 FROM user_part_overrides WHERE user_part_overrides.partId = parts.id
         ) AS hasOverride,

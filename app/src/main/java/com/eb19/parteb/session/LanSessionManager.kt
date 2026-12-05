@@ -728,7 +728,8 @@ class LanSessionManager(
     }
 
     private fun publishState(broadcast: Boolean = true) {
-        val current = state ?: return
+        val current = state?.withoutStaleParticipants() ?: return
+        state = current
         onState(current, SessionConnectionState.Connected)
         if (broadcast) {
             broadcast("state.full", JSONObject().put("state", current.toJson()))
@@ -811,6 +812,7 @@ class LanSessionManager(
         val participants = (current.participants + incoming.participants)
             .groupBy { it.deviceId }
             .map { (_, entries) -> entries.maxBy { it.lastSeenMs } }
+            .filterNotStaleParticipants()
             .sortedBy { it.displayName.lowercase() }
         return winner.copy(
             epoch = maxOf(current.epoch, incoming.epoch),
@@ -867,6 +869,19 @@ class LanSessionManager(
             },
         )
         if (changed) publishState(broadcast = false)
+    }
+
+    private fun LanSessionState.withoutStaleParticipants(): LanSessionState =
+        copy(participants = participants.filterNotStaleParticipants())
+
+    private fun List<LanParticipant>.filterNotStaleParticipants(): List<LanParticipant> {
+        val cutoffMs = now() - STALE_DISCONNECTED_PARTICIPANT_MS
+        val connectedPeerIds = synchronized(peers) { peers.keys.toSet() }
+        return filter {
+            it.deviceId == deviceId ||
+                it.deviceId in connectedPeerIds ||
+                it.lastSeenMs >= cutoffMs
+        }
     }
 
     private fun localParticipant(): LanParticipant =
@@ -932,6 +947,7 @@ class LanSessionManager(
         const val TAG = "PartEbLanSession"
         const val HEARTBEAT_INTERVAL_MS = 15_000L
         const val MIN_LAST_SEEN_UPDATE_MS = 5_000L
+        const val STALE_DISCONNECTED_PARTICIPANT_MS = 2 * 60 * 60 * 1_000L
     }
 
     private fun removeDiscoveredPeer(sessionId: String, peerId: String) {

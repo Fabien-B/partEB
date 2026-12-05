@@ -682,58 +682,6 @@ private fun LibraryScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    activeSession.participants
-                        .sortedWith(
-                            compareBy<com.eb19.parteb.data.SessionParticipant> { it.id != activeSession.localUserId }
-                                .thenByDescending { lastSeenSortBucket(it.lastSeenMs) }
-                                .thenBy { it.displayName.lowercase() }
-                                .thenBy { it.id },
-                        )
-                        .forEach { participant ->
-                            val isMe = participant.id == activeSession.localUserId
-                            val hasSessionSong = activeSession.currentSongId != null
-                            val receivedSessionSong = hasSessionSong && participant.localSongId == activeSession.currentSongId
-                        val unseenMs = (nowMs - participant.lastSeenMs).coerceAtLeast(0L)
-                        val veryStale = unseenMs > 60_000
-                        val textDecoration = if (veryStale) TextDecoration.LineThrough else TextDecoration.None
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 28.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (isMe) "${participant.displayName} (moi)" else participant.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    textDecoration = textDecoration,
-                                )
-                                Text(
-                                    listOfNotNull(
-                                        if (participant.isMaster) "Chef" else "Musicien",
-                                        participant.catalogVersion?.let { "catalogue ${formatCatalogVersion(it, participant.catalogDate)}" },
-                                        "vu il y a ${formatElapsed(unseenMs)}",
-                                    ).joinToString(" - "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textDecoration = textDecoration,
-                                )
-                            }
-                            if (receivedSessionSong) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = "Morceau de session reçu",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                            if (!isMe && participant.catalogVersion != null) {
-                                IconButton(onClick = { catalogUpgradeSource = participant }) {
-                                    Icon(Icons.Filled.FileDownload, contentDescription = "Mettre a jour depuis cet utilisateur")
-                                }
-                            }
-                        }
-                    }
                     if (activeSession.role == SessionRole.Master) {
                         OutlinedButton(
                             onClick = { repository.resetPlayedSongs() },
@@ -743,6 +691,63 @@ private fun LibraryScreen(
                                 .padding(horizontal = 28.dp, vertical = 8.dp),
                         ) {
                             Text("Réinitialiser les morceaux joués")
+                        }
+                    }
+                    val sortedParticipants = activeSession.participants.sortedWith(
+                        compareBy<com.eb19.parteb.data.SessionParticipant> { it.id != activeSession.localUserId }
+                            .thenByDescending { lastSeenSortBucket(it.lastSeenMs) }
+                            .thenBy { it.displayName.lowercase() }
+                            .thenBy { it.id },
+                    )
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                    ) {
+                        items(sortedParticipants, key = { it.id }) { participant ->
+                            val isMe = participant.id == activeSession.localUserId
+                            val hasSessionSong = activeSession.currentSongId != null
+                            val receivedSessionSong = hasSessionSong && participant.localSongId == activeSession.currentSongId
+                            val unseenMs = (nowMs - participant.lastSeenMs).coerceAtLeast(0L)
+                            val veryStale = unseenMs > 60_000
+                            val textDecoration = if (veryStale) TextDecoration.LineThrough else TextDecoration.None
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        if (isMe) "${participant.displayName} (moi)" else participant.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textDecoration = textDecoration,
+                                    )
+                                    Text(
+                                        listOfNotNull(
+                                            if (participant.isMaster) "Chef" else "Musicien",
+                                            participant.catalogVersion?.let { "catalogue ${formatCatalogVersion(it, participant.catalogDate)}" },
+                                            "vu il y a ${formatElapsed(unseenMs)}",
+                                        ).joinToString(" - "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textDecoration = textDecoration,
+                                    )
+                                }
+                                if (receivedSessionSong) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = "Morceau de session reçu",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                                if (!isMe && participant.isMaster && participant.catalogVersion != null) {
+                                    IconButton(onClick = { catalogUpgradeSource = participant }) {
+                                        Icon(Icons.Filled.FileDownload, contentDescription = "Mettre a jour depuis cet utilisateur")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2089,10 +2094,10 @@ private fun PdfViewerScreen(
     val parts by songId?.let { repository.partsForSong(it) }
         ?.collectAsStateWithLifecycle(initialValue = emptyList())
         ?: remember { mutableStateOf(emptyList()) }
-    val viewerSong by songId?.let { repository.song(it) }
+    val viewerSong by songId?.let { repository.songListItem(it) }
         ?.collectAsStateWithLifecycle(initialValue = null)
         ?: remember { mutableStateOf(null) }
-    val viewerTitle = viewerSong?.title
+    val viewerTitle = viewerSong?.let { song -> partViewerSongTitle(song) }
         ?.let { "$title - $it" }
         ?: title
     LaunchedEffect(parts, partId) {
@@ -2589,6 +2594,13 @@ private fun formatCatalogVersion(version: Int?, date: String?): String =
 
 private fun songTitle(songs: List<SongListItem>, songId: String?): String? =
     songId?.let { id -> songs.firstOrNull { it.id == id }?.title ?: id }
+
+private fun partViewerSongTitle(song: SongListItem): String {
+    val originalLabel = song.originalBookName
+        ?.let { bookName -> song.originalBookNo?.let { "$it $bookName" } ?: bookName }
+        ?: return song.title
+    return "${song.title} ($originalLabel)"
+}
 
 private fun songListTitle(song: SongListItem): String =
     song.bookName

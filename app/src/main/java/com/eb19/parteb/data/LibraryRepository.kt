@@ -120,6 +120,7 @@ class LibraryRepository(
     fun allSongs(): Flow<List<SongListItem>> = dao.observeAllSongs()
     fun searchSongs(query: String): Flow<List<SongListItem>> = dao.observeSearchSongs(query)
     fun song(songId: String): Flow<SongEntity?> = dao.observeSong(songId)
+    fun songListItem(songId: String): Flow<SongListItem?> = dao.observeSongListItem(songId)
     fun partsForSong(songId: String): Flow<List<PartWithInstrument>> = dao.observePartsForSong(songId)
     fun missingParts(instrumentId: String?): Flow<List<PartWithInstrument>> = dao.observeMissingParts(instrumentId)
 
