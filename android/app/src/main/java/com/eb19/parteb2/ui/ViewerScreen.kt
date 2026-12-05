@@ -363,8 +363,10 @@ private fun PartsDialog(
             } else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 items(half) { i ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PartBadge(choices[i], choices[i].key == current?.key, available(choices[i]), Modifier.weight(1f)) { onPick(choices[i]) }
-                        val r = choices.getOrNull(i + half)
+                        // Row first: an instrument's voices read left to right, then the next line.
+                        val l = choices[2 * i]
+                        PartBadge(l, l.key == current?.key, available(l), Modifier.weight(1f)) { onPick(l) }
+                        val r = choices.getOrNull(2 * i + 1)
                         if (r != null) PartBadge(r, r.key == current?.key, available(r), Modifier.weight(1f)) { onPick(r) }
                         else Spacer(Modifier.weight(1f))
                     }
