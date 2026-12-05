@@ -35,7 +35,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_bw"
-            android:roundIcon="@mipmap/ic_launcher_bw_round">
+            android:roundIcon="@mipmap/ic_launcher_bw">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
