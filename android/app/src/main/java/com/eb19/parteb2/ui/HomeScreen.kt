@@ -1,5 +1,8 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -69,6 +73,20 @@ fun Banner(text: String, action: String, onClick: () -> Unit) {
     ) {
         Text(text, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         Btn(action, bold = true, onClick = onClick)
+    }
+}
+
+@Composable
+private fun SetListBadge(sl: SetList, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.heightIn(min = 64.dp)
+            .border(BorderStroke(1.5.dp, Color.Black), RoundedCornerShape(8.dp))
+            .combinedClickableCompat(onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(sl.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -297,9 +315,9 @@ private fun BadgeColumns(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SongBadge(
+fun SongBadge(
     m: Manifest, s: Song, st: LocalState, available: Boolean, showCarnet: Boolean, modifier: Modifier,
-    onClick: () -> Unit, onLong: () -> Unit,
+    onClick: () -> Unit, onLong: () -> Unit, handle: (@Composable () -> Unit)? = null,
 ) {
     val color = if (available) Color.Black else Grey
     Row(
@@ -320,6 +338,7 @@ private fun SongBadge(
             if (sub.isNotEmpty()) Text(sub, color = Grey, style = MaterialTheme.typography.bodySmall)
         }
         if (s.id in st.played) Text("✓", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+        handle?.invoke()
         Text("⋮", fontWeight = FontWeight.Bold, color = color,
             modifier = Modifier.combinedClickable(onClick = onLong).padding(horizontal = 14.dp, vertical = 18.dp))
     }
@@ -355,22 +374,28 @@ fun SongRow(
 private fun SetListsTab(lib: Library, nav: Nav, st: LocalState, m: Manifest) {
     var naming by remember { mutableStateOf(false) }
     val published = publishedSetLists(m)
-    @Composable
-    fun ListRow(sl: SetList) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickableCompat { nav.go(Screen.SetListDetail(sl.id)) },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(sl.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey)
+    val perRow = if (LocalCompact.current) 1 else 2
+    var heightPx by remember { mutableIntStateOf(0) }
+    val fit = with(LocalDensity.current) { ((heightPx - 100.dp.toPx()) / BADGE_ROW_DP.toPx()).toInt() }
+    /** Set lists as badges, like the songs, on two columns filled column first (one column on a phone). */
+    fun LazyListScope.badges(lists: List<SetList>, prefix: String) {
+        val rows = columnFirstRows(lists.size, perRow, fit)
+        items(rows, key = { prefix + lists[it].id }) { r ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (c in 0 until perRow) {
+                    val sl = lists.getOrNull(c * rows + r)
+                    if (sl != null) SetListBadge(sl, Modifier.weight(1f)) { nav.go(Screen.SetListDetail(sl.id)) }
+                    else Spacer(Modifier.weight(1f))
+                }
+            }
         }
-        HorizontalDivider(color = LightGrey)
     }
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).onSizeChanged { heightPx = it.height },
+        contentPadding = PaddingValues(vertical = 16.dp)) {
         // Published with the library (same on every device, updated with it), then this device's own.
         if (published.isNotEmpty()) {
             item { Text("Programmes de la banda", style = MaterialTheme.typography.titleMedium, modifier = Modifier.heightIn(min = 44.dp)) }
-            items(published, key = { "pub:" + it.id }) { ListRow(it) }
+            badges(published, "pub:")
             item { Spacer(Modifier.height(24.dp)) }
         }
         item {
@@ -382,7 +407,8 @@ private fun SetListsTab(lib: Library, nav: Nav, st: LocalState, m: Manifest) {
         if (st.setlists.isEmpty()) item {
             Text("Aucun programme. Un programme est une liste ordonnée de morceaux.", color = Grey, modifier = Modifier.padding(top = 16.dp))
         }
-        items(st.setlists, key = { it.id }) { ListRow(it) }
+        item { Spacer(Modifier.height(8.dp)) }
+        badges(st.setlists, "")
     }
     if (naming) NameDialog("Nouveau programme", "", onDismiss = { naming = false }) { name ->
         val sl = SetList(UUID.randomUUID().toString(), name)

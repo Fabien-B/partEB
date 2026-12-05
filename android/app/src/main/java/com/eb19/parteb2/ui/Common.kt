@@ -95,6 +95,17 @@ fun WrapRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     FlowRow(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { content() }
 }
 
+/**
+ * Rows needed to show [n] badges on [cols] columns filled column first, when [fit] rows fit on the screen:
+ * the first column is filled down to the bottom before the next one is used (so a short list is one column),
+ * and a list longer than the screen's columns is split evenly and scrolls.
+ */
+fun columnFirstRows(n: Int, cols: Int, fit: Int): Int =
+    if (cols <= 1) n else maxOf((n + cols - 1) / cols, minOf(n, fit.coerceAtLeast(1)))
+
+/** Height of a row of badges (64 dp badge + 8 dp gap), to know how many fit on the screen. */
+val BADGE_ROW_DP = 72.dp
+
 /** A plain bordered button. */
 @Composable
 fun Btn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, bold: Boolean = false, onClick: () -> Unit) {

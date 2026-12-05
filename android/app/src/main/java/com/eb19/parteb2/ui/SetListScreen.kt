@@ -1,5 +1,20 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +84,8 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     // Drag to reorder: the song being dragged by its handle, how far it is from its slot, and the order while dragging.
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
+    var dragDx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
     val order = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
     var renaming by remember { mutableStateOf(false) }
@@ -120,29 +137,48 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
         val ids = songs.map { it.id }
         LaunchedEffect(ids, dragId) { if (dragId == null && order.toList() != ids) { order.clear(); order.addAll(ids) } }
 
-        /** When the dragged row's centre is over another row, they swap places; the dragged row stays under the finger. */
-        fun swapIfNeeded() {
+        // Songs as bordered badges, one column (the grid code also handles more columns, filled column first:
+        // song k is in column k / rows, row k % rows).
+        val cols = 1
+        val n = order.count { id -> songs.any { it.id == id } }
+        var heightPx by remember { mutableIntStateOf(0) }
+        val fit = with(density) { ((heightPx - 16.dp.toPx()) / BADGE_ROW_DP.toPx()).toInt() }
+        val rows = columnFirstRows(n, cols, fit)
+        val gapPx = with(LocalDensity.current) { 12.dp.toPx() }
+        var widthPx by remember { mutableIntStateOf(0) }
+        val colStep = (widthPx - gapPx * (cols - 1)) / cols + gapPx   // from one column to the next
+
+        fun rowInfo(r: Int) = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "row$r" }
+
+        /** When the dragged badge's centre is over another slot, it takes that slot; it stays under the finger. */
+        fun moveIfNeeded() {
             val d = dragId ?: return
-            val items = listState.layoutInfo.visibleItemsInfo
-            val me = items.firstOrNull { it.key == d } ?: return
-            val centre = me.offset + dragDy + me.size / 2f
-            val target = items.firstOrNull { it.key != d && it.key is String && centre > it.offset && centre < it.offset + it.size } ?: return
             val from = order.indexOf(d)
-            val to = order.indexOf(target.key as String)
-            if (from < 0 || to < 0) return
+            if (from < 0 || rows == 0) return
+            val c = from / rows; val r = from % rows
+            val me = rowInfo(r) ?: return
+            val cx = c * colStep + (colStep - gapPx) / 2 + dragDx
+            val cy = me.offset + me.size / 2f + dragDy
+            val over = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key is String && (it.key as String).startsWith("row") && cy >= it.offset && cy < it.offset + it.size } ?: return
+            val r2 = (over.key as String).removePrefix("row").toInt()
+            val c2 = (cx / colStep).toInt().coerceIn(0, cols - 1)
+            val to = (c2 * rows + r2).coerceAtMost(n - 1)
+            if (to == from) return
             order.removeAt(from); order.add(to, d)
-            val newTop = if (to > from) target.offset + target.size - me.size else target.offset
-            dragDy += me.offset - newTop
+            val c3 = to / rows; val r3 = to % rows
+            dragDx -= (c3 - c) * colStep
+            dragDy -= (rowInfo(r3)?.offset ?: over.offset) - me.offset
         }
         fun endDrag() {
             if (dragId != null) save { l -> l.copy(songs = order.toList() + l.songs.filter { it !in order }) }
-            dragId = null; dragDy = 0f
+            dragId = null; dragDx = 0f; dragDy = 0f
         }
-        // Near the top or bottom edge while dragging: scroll, keeping the row under the finger.
+        // Near the top or bottom edge while dragging: scroll, keeping the badge under the finger.
         LaunchedEffect(dragId) {
             while (dragId != null) {
                 val info = listState.layoutInfo
-                val me = info.visibleItemsInfo.firstOrNull { it.key == dragId }
+                val k = order.indexOf(dragId)
+                val me = if (k >= 0 && rows > 0) rowInfo(k % rows) else null
                 if (me != null) {
                     val top = me.offset + dragDy
                     val edge = 60f
@@ -151,30 +187,61 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
                         top < info.viewportStartOffset + edge -> -24f
                         else -> 0f
                     }
-                    if (step != 0f) { val done = listState.scrollBy(step); dragDy += done; swapIfNeeded() }
+                    if (step != 0f) { val done = listState.scrollBy(step); dragDy += done; moveIfNeeded() }
                 }
                 delay(40)
             }
         }
         val byId = songs.associateBy { it.id }
-        LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            items(order.toList().filter { it in byId }, key = { it }) { sid ->
-                val s = byId.getValue(sid)
-                val dragged = sid == dragId
-                Box(
-                    if (dragged) Modifier.zIndex(1f).graphicsLayer { translationY = dragDy }
-                        .background(Color.White).border(BorderStroke(3.dp, Color.Black))
-                    else Modifier,
+        val shown = order.toList().filter { it in byId }
+        // The drag is followed by the grid itself, not by the handle: a badge moving to another row is a new
+        // composable there, which would end a gesture attached to its handle. The handles only say where a drag starts.
+        val handles = remember { mutableStateMapOf<String, Rect>() }
+        var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+        LazyColumn(Modifier.fillMaxSize()
+            .onSizeChanged { widthPx = it.width - with(density) { 24.dp.roundToPx() }; heightPx = it.height }
+            .onGloballyPositioned { gridOrigin = it.positionInRoot() }
+            .pointerInput(published) {
+                if (published) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val at = down.position + gridOrigin
+                    val sid = handles.entries.firstOrNull { it.value.contains(at) }?.key ?: return@awaitEachGesture
+                    down.consume()
+                    dragId = sid; dragDx = 0f; dragDy = 0f
+                    while (true) {
+                        val ch = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        if (!ch.pressed) { ch.consume(); break }
+                        val d = ch.positionChange()
+                        ch.consume()
+                        if (d != Offset.Zero) { dragDx += d.x; dragDy += d.y; moveIfNeeded() }
+                    }
+                    endDrag()
+                }
+            },
+            state = listState, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+            items(rows, key = { "row$it" }) { r ->
+                val inRow = (0 until cols).map { c -> shown.getOrNull(c * rows + r) }
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp).then(if (dragId != null && dragId in inRow) Modifier.zIndex(1f) else Modifier),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SongRow(m, s, st, playable(s, st, downloaded), showCarnet = true,
-                        onClick = { nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s }) {
-                        if (!published) Text("≡", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.pointerInput(sid) {
-                                detectDragGestures(
-                                    onDragStart = { dragId = sid; dragDy = 0f },
-                                    onDragEnd = { endDrag() }, onDragCancel = { endDrag() },
-                                ) { change, amount -> change.consume(); dragDy += amount.y; swapIfNeeded() }
-                            }.padding(horizontal = 20.dp, vertical = 6.dp))
+                    inRow.forEach { sid ->
+                        if (sid == null) { Spacer(Modifier.weight(1f)); return@forEach }
+                        val s = byId.getValue(sid)
+                        val dragged = sid == dragId
+                        SongBadge(m, s, st, playable(s, st, downloaded), showCarnet = true,
+                            modifier = Modifier.weight(1f).then(
+                                if (dragged) Modifier.graphicsLayer { translationX = dragDx; translationY = dragDy }.background(Color.White)
+                                    .border(BorderStroke(3.dp, Color.Black), RoundedCornerShape(8.dp))
+                                else Modifier),
+                            onClick = { nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s },
+                            handle = if (published) null else ({
+                                DisposableEffect(sid) { onDispose { handles.remove(sid) } }
+                                Text("≡", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.onGloballyPositioned { if (!dragged) handles[sid] = it.boundsInRoot() }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp))
+                            }))
                     }
                 }
             }
