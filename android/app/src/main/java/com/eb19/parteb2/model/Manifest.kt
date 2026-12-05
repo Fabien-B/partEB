@@ -42,6 +42,8 @@ data class Song(
     val no: Int? = null,
     @SerialName("in_carnets") val inCarnets: Boolean = true,
     val parts: List<Part> = emptyList(),
+    /** Seconds; null when not known. */
+    val duration: Int? = null,
 )
 
 @Serializable

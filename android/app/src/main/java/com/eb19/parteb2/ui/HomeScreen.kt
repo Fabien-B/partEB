@@ -1,5 +1,7 @@
 package com.eb19.parteb2.ui
 
+import com.eb19.parteb2.model.formatDuration
+import com.eb19.parteb2.model.setTime
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -77,16 +79,24 @@ fun Banner(text: String, action: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SetListBadge(sl: SetList, modifier: Modifier, onClick: () -> Unit) {
-    Column(
+private fun SetListBadge(m: Manifest, sl: SetList, modifier: Modifier, onClick: () -> Unit) {
+    Row(
         modifier.heightIn(min = 64.dp)
             .border(BorderStroke(1.5.dp, Color.Black), RoundedCornerShape(8.dp))
             .combinedClickableCompat(onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(sl.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f)) {
+            Text(sl.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey, style = MaterialTheme.typography.bodySmall)
+        }
+        // Total time: songs alone / with the time between songs; "≈" when some songs have no duration.
+        if (sl.songs.isNotEmpty()) {
+            val t = setTime(m, sl.songs)
+            Text((if (t.estimated) "≈ " else "") + "${formatDuration(t.music)} / ${formatDuration(t.withGaps)}",
+                style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 8.dp))
+        }
     }
 }
 
@@ -384,7 +394,7 @@ private fun SetListsTab(lib: Library, nav: Nav, st: LocalState, m: Manifest) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (c in 0 until perRow) {
                     val sl = lists.getOrNull(c * rows + r)
-                    if (sl != null) SetListBadge(sl, Modifier.weight(1f)) { nav.go(Screen.SetListDetail(sl.id)) }
+                    if (sl != null) SetListBadge(m, sl, Modifier.weight(1f)) { nav.go(Screen.SetListDetail(sl.id)) }
                     else Spacer(Modifier.weight(1f))
                 }
             }

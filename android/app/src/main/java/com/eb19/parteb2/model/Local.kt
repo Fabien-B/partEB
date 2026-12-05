@@ -77,6 +77,32 @@ data class SongMemory(
 @Serializable
 data class SetList(val id: String, val name: String, val songs: List<String> = emptyList())
 
+/** Durations of a set list, in seconds (as in the authoring tool). */
+data class SetTime(val music: Int, val withGaps: Int, val missing: Int) {
+    /** Some songs had no duration: the totals are estimates. */
+    val estimated get() = missing > 0
+
+    companion object {
+        /** A song with no duration counts as 3 minutes. */
+        const val GUESS = 180
+        /** Time between two songs. */
+        const val GAP = 60
+    }
+}
+
+/** The total time of a set list: songs alone, and with [SetTime.GAP] between two songs. Unknown songs are skipped. */
+fun setTime(m: Manifest, songIds: List<String>): SetTime {
+    val songs = songIds.mapNotNull { m.song(it) }
+    val music = songs.sumOf { it.duration ?: SetTime.GUESS }
+    return SetTime(music, music + (songs.size - 1).coerceAtLeast(0) * SetTime.GAP, songs.count { it.duration == null })
+}
+
+/** 3:45, or 1:02:30 past an hour. */
+fun formatDuration(sec: Int): String {
+    val h = sec / 3600; val m = sec % 3600 / 60; val s = sec % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
 /** The set lists published with the library (made in the authoring tool): read-only on the devices. */
 fun publishedSetLists(m: Manifest?): List<SetList> = m?.setlists.orEmpty().map { SetList(it.id, it.name, it.songs) }
 

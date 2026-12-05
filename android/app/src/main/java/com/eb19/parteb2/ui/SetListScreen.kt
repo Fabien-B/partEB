@@ -1,5 +1,7 @@
 package com.eb19.parteb2.ui
 
+import com.eb19.parteb2.model.formatDuration
+import com.eb19.parteb2.model.setTime
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -105,9 +107,13 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
             Text(sl.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${songs.size} morceau" + if (songs.size > 1) "x" else "", color = Grey)
+            // Total time, as on the set list badges: songs alone / with the time between songs.
+            if (songs.isNotEmpty()) {
+                val t = setTime(m, sl.songs)
+                Text((if (t.estimated) "≈ " else "") + "${formatDuration(t.music)} / ${formatDuration(t.withGaps)}",
+                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 16.dp))
+            }
         }
-        if (published) Text("Programme de la banda, mis à jour avec la bibliothèque. Pour le modifier : « Copier ».",
-            color = Grey, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
         if (published) WrapRow(Modifier.padding(horizontal = 16.dp)) {
             Btn(if (compact) "Télécharger" else "Télécharger ma partie") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
             Spacer(Modifier.width(8.dp))
