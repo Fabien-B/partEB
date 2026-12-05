@@ -131,10 +131,11 @@ class GroupLink(private val lib: Library, private val ctx: Context) {
         core.hello()
         publish()
         jobs += scope.launch(Dispatchers.IO) { receiveLoop(s) }
-        jobs += scope.launch {   // broadcasts get lost: say hello again while nobody has answered
-            for (wait in longArrayOf(2_000, 4_000)) {
+        val startedAt = SystemClock.elapsedRealtime()
+        jobs += scope.launch {   // broadcasts get lost (also the first ones after waking up): say hello again until someone answers
+            for (wait in longArrayOf(1_000, 2_000, 4_000, 8_000)) {
                 delay(wait)
-                if (_peers.value.size <= 1) core.hello()
+                if (core.lastHeard < startedAt) core.hello()
             }
         }
         jobs += scope.launch {   // slow keep-alive, and connection labels refreshed only when they change

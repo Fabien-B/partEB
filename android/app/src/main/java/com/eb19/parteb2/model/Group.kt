@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
 // Messages:
 //   hello    "I am here, tell me who you are": others answer with their status (to the sender only)
 //   status   who I am and what I do; sent on change and as a slow keep-alive, only while the app is in front.
-//            A chef's status also carries the last song it sent (session), so late or waking devices catch up.
+//            A chef's status also carries the last song it sent (session), so late or waking devices catch up:
+//            a device that was following the session opens the newer song; one that joins late is only shown it.
 //   song     a chef sends the song to open; each device acknowledges, the chef repeats until all have
 //   setlist  a chef sends a set list; devices save a copy and acknowledge
 //   ack      "received message <mid>"
@@ -103,6 +104,8 @@ class GroupCore(
     private var pendingMsg: Msg? = null
     private var triesLeft = 0
     var sending: Sending? = null; private set
+    /** When a message from another device was last received (local clock). */
+    var lastHeard = 0L; private set
 
     // ------------------------------------------------------------ outgoing
 
@@ -169,6 +172,7 @@ class GroupCore(
     fun receive(m: Msg): Boolean {
         if (m.from == myId || m.v != GROUP_PROTOCOL) return false
         val t = now()
+        lastHeard = t
         val p = peers[m.from]
         when (m.t) {
             "hello", "status" -> {
@@ -214,12 +218,18 @@ class GroupCore(
         peers[m.from]?.let { it.lastSeen = t; if (it.msg.away) it.msg = it.msg.copy(away = false) }
     }
 
-    /** Adopt a chef's session song if it is newer than ours. No song is opened: the user can go back to it. */
+    /**
+     * Adopt a chef's session song if it is newer than ours. A device that was already following the session (it
+     * missed the song while asleep or out of range) opens it, as if received; a device joining late is not forced:
+     * the song is offered ("↩ Session").
+     */
     private fun catchUp(r: SessionRef, fromName: String, t: Long) {
         val at = t - r.age
         val cur = session
         if (cur?.mid == r.mid || r.mid in seen && cur != null) return
-        if (cur == null || at > cur.at) session = Session(r.song, r.list, r.mid, fromName, at)
+        if (cur != null && at <= cur.at) return
+        session = Session(r.song, r.list, r.mid, fromName, at)
+        if (cur != null && seen.add(r.mid)) { trimSeen(); onOpen(r.song, r.list) }
     }
 
     private fun ack(mid: String) = Msg(t = "ack", from = myId, mid = mid)

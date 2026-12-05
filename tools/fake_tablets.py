@@ -4,6 +4,7 @@
     python3 tools/fake_tablets.py                   # 3 devices: answer hellos, keep alive, acknowledge
     python3 tools/fake_tablets.py -n 20             # 20 devices
     python3 tools/fake_tablets.py --chef --send ymca --after 5   # one of them is chef and sends a song
+    python3 tools/fake_tablets.py --chef --send ymca,la-cite --every 40   # several songs, one every 40 s
     python3 tools/fake_tablets.py --listen          # only print what goes by
 
 Protocol (see android/.../model/Group.kt): JSON over UDP broadcast, port 47319.
@@ -23,7 +24,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-n", type=int, default=3, help="number of fake devices")
     ap.add_argument("--chef", action="store_true", help="the first fake device is a chef")
-    ap.add_argument("--send", help="song id the chef sends")
+    ap.add_argument("--send", help="song id(s) the chef sends, comma separated")
+    ap.add_argument("--every", type=float, default=30, help="seconds between two songs sent")
     ap.add_argument("--after", type=float, default=5, help="seconds before sending")
     ap.add_argument("--listen", action="store_true", help="no fake device, print messages only")
     ap.add_argument("--broadcast", default="255.255.255.255")
@@ -46,10 +48,16 @@ def main():
         m = {"v": 1, "t": t, "from": d["id"], "name": d["name"], "instrument": d["instrument"], "chef": d["chef"]}
         if a.relay:
             m["relay"] = a.relay
+        if d["chef"] and session:
+            # As the app: a chef's status carries the last song it sent, so waking devices catch up.
+            m["session"] = {"song": session["song"], "mid": session["mid"], "age": int((time.time() - session["at"]) * 1000)}
         m.update(extra)
         return m
 
     known = {}  # device id -> ip
+    session = None  # last song the chef sent
+    to_send = a.send.split(",") if a.send else []
+    next_song = time.time() + a.after
 
     def send(m, to=None):
         # To all: broadcast, and directly to each known device (Wi-Fi broadcasts get lost), like the app.
@@ -58,8 +66,7 @@ def main():
 
     for d in devs:
         send(status(d, "hello"))
-    start = time.time()
-    next_keepalive = start + 30
+    next_keepalive = time.time() + 30
     pending = None  # [mid, message, acked set, tries, next send time]
     while True:
         now = time.time()
@@ -67,11 +74,14 @@ def main():
             for d in devs:
                 send(status(d))
             next_keepalive = now + 30
-        if a.send and devs and devs[0]["chef"] and pending is None and now - start >= a.after:
+        if to_send and devs and devs[0]["chef"] and now >= next_song:
+            song = to_send.pop(0)
             mid = str(uuid.uuid4())
-            msg = {"v": 1, "t": "song", "from": devs[0]["id"], "name": devs[0]["name"], "song": a.send, "mid": mid}
+            msg = {"v": 1, "t": "song", "from": devs[0]["id"], "name": devs[0]["name"], "song": song, "mid": mid}
             pending = [mid, msg, set(), 0, now]
-            print(f"--> chef sends song {a.send}")
+            session = {"song": song, "mid": mid, "at": now}
+            next_song = now + a.every
+            print(f"{time.strftime('%H:%M:%S')} --> chef sends song {song}", flush=True)
         if pending and pending[3] < 8 and now >= pending[4]:
             if pending[3] > 0 and pending[2]:
                 pending[3] = 8   # acknowledged: stop repeating

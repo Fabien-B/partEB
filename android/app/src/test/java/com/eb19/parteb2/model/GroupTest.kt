@@ -81,6 +81,24 @@ class GroupTest {
         assertEquals("Chef", late.session?.fromName)
     }
 
+    @Test fun followerThatSleptOpensTheSongItMissed() {
+        val chef = device("c", "Chef", chef = true); val b = device("b", "B")
+        devices.values.forEach { it.hello() }; deliver()
+        chef.sendSong("song1", null, "m1"); deliver()
+        assertEquals(listOf("song1"), opened["b"])
+        deaf += "b"                                   // B is locked: hears nothing
+        clock += 5_000
+        chef.sendSong("song2", null, "m2"); deliver()
+        while (chef.retry()) deliver()
+        assertEquals(listOf("song1"), opened["b"])
+        clock += 60_000
+        deaf -= "b"; b.hello(); deliver()             // B is unlocked: says hello, the chef answers with its session
+        assertEquals(listOf("song1", "song2"), opened["b"])
+        assertEquals("song2", b.session?.song)
+        chef.keepAlive(); deliver()                   // the same session again: not reopened
+        assertEquals(listOf("song1", "song2"), opened["b"])
+    }
+
     @Test fun newestChefWins() {
         val c1 = device("c1", "Chef 1", chef = true); val c2 = device("c2", "Chef 2", chef = true); val a = device("a", "A")
         devices.values.forEach { it.hello() }; deliver()
