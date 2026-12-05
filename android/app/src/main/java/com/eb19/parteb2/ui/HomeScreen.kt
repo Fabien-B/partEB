@@ -272,15 +272,14 @@ private fun CarnetTabs(
             Text(if (LocalCompact.current) "$have/${songs.size} disponibles" else "$have/${songs.size} disponibles pour ${st.prefs.instrument}",
                 color = Grey, modifier = Modifier.weight(1f))
             if (have < songs.size && current.first != LOCAL) Btn("Télécharger le carnet") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
-            // Rare: a song the library does not have, on this device only.
-            if (current.first == OTHER || current.first == LOCAL) {
-                Spacer(Modifier.width(8.dp))
-                Btn("Ajouter un morceau local…") { onAddLocal("") }
-            }
         }
         // A new carnet starts at the top.
         androidx.compose.runtime.key(current.first) {
-            BadgeColumns(m, songs, st, avail, showCarnet = current.first == OTHER, onOpen, onMenu)
+            // Rare: a song the library does not have, on this device only; offered at the end of these two lists.
+            val footer: (@Composable () -> Unit)? = if (current.first == OTHER || current.first == LOCAL) {
+                { Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) { Btn("Ajouter un morceau local…") { onAddLocal("") } } }
+            } else null
+            BadgeColumns(m, songs, st, avail, showCarnet = current.first == OTHER, onOpen, onMenu, footer = footer)
         }
     }
 }
@@ -329,6 +328,7 @@ fun CarnetTabRow(groups: List<Triple<String, String, List<Song>>>, selected: Str
 private fun BadgeColumns(
     m: Manifest, songs: List<Song>, st: LocalState, avail: (Song) -> Boolean, showCarnet: Boolean,
     onOpen: (Song) -> Unit, onMenu: (Song) -> Unit, rowFirst: Boolean = false,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val half = (songs.size + 1) / 2
     val listState = rememberSaveable(saver = androidx.compose.foundation.lazy.LazyListState.Saver) { androidx.compose.foundation.lazy.LazyListState() }
@@ -337,6 +337,7 @@ private fun BadgeColumns(
             items(songs, key = { it.id }) { s ->
                 SongBadge(m, s, st, avail(s), showCarnet, Modifier.fillMaxWidth().padding(vertical = 4.dp), { onOpen(s) }, { onMenu(s) })
             }
+            if (footer != null) item { footer() }
         }
         return
     }
@@ -350,6 +351,7 @@ private fun BadgeColumns(
                 else Spacer(Modifier.weight(1f))
             }
         }
+        if (footer != null) item { footer() }
     }
 }
 
