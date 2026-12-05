@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import com.eb19.parteb2.data.GroupEvent
 import com.eb19.parteb2.data.Library
+import com.eb19.parteb2.model.findSetList
 import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -58,7 +59,7 @@ fun AppRoot(lib: Library) {
                 is GroupEvent.Open -> {
                     val ready = lib.manifest.value?.song(e.song) != null && lib.state.value.prefs.instrument.isNotEmpty()
                     if (ready) {
-                        val list = e.list?.takeIf { id -> lib.state.value.setlists.any { it.id == id } }
+                        val list = e.list?.takeIf { findSetList(lib.manifest.value, lib.state.value, it) != null }
                         val target = Screen.Viewer(e.song, list)
                         if (nav.current is Screen.Viewer) nav.replace(target) else nav.go(target)
                     }

@@ -87,12 +87,12 @@ private fun biggerTypography(f: Float = 1.15f): Typography {
     )
 }
 
-/** A row on a tablet; on a narrow screen its items wrap onto more lines instead of being squeezed. */
+/** A row of buttons; when they do not fit (phone, or many buttons) they wrap onto more lines. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WrapRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    if (LocalCompact.current) FlowRow(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { content() }
-    else Row(modifier, verticalAlignment = Alignment.CenterVertically) { content() }
+    // Same as a Row when everything fits; what does not fit goes to a second line instead of off the screen.
+    FlowRow(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 /** A plain bordered button. */

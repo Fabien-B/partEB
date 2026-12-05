@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,8 @@ import com.eb19.parteb2.model.LocalState
 import com.eb19.parteb2.model.Manifest
 import com.eb19.parteb2.model.SetList
 import com.eb19.parteb2.model.Song
+import com.eb19.parteb2.model.findSetList
+import com.eb19.parteb2.model.publishedSetLists
 import com.eb19.parteb2.model.Conn
 import com.eb19.parteb2.model.carnetOrder
 import com.eb19.parteb2.model.normalize
@@ -126,7 +129,7 @@ fun HomeScreen(lib: Library, nav: Nav) {
         session?.let { s ->
             m.song(s.song)?.let { song ->
                 Banner("Morceau de la session : ${song.title}" + (if (s.fromName.isNotEmpty()) " (par ${s.fromName})" else ""), "Ouvrir") {
-                    nav.go(Screen.Viewer(song.id, s.list?.takeIf { id -> state.setlists.any { it.id == id } }))
+                    nav.go(Screen.Viewer(song.id, s.list?.takeIf { findSetList(m, state, it) != null }))
                 }
             }
         }
@@ -162,7 +165,7 @@ fun HomeScreen(lib: Library, nav: Nav) {
         HorizontalDivider(Modifier.padding(top = 8.dp), color = Color.Black)
 
         when (tab) {
-            Tab.Lists -> SetListsTab(lib, nav, state)
+            Tab.Lists -> SetListsTab(lib, nav, state, m)
             else -> SongList(lib, m, state, downloaded, tab == Tab.Carnets, query,
                 onOpen = { nav.go(Screen.Viewer(it.id)) }, onMenu = { menuSong = it })
         }
@@ -349,27 +352,37 @@ fun SongRow(
 }
 
 @Composable
-private fun SetListsTab(lib: Library, nav: Nav, st: LocalState) {
+private fun SetListsTab(lib: Library, nav: Nav, st: LocalState, m: Manifest) {
     var naming by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Programmes de cet appareil", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Btn("Nouveau programme") { naming = true }
+    val published = publishedSetLists(m)
+    @Composable
+    fun ListRow(sl: SetList) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickableCompat { nav.go(Screen.SetListDetail(sl.id)) },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(sl.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey)
         }
-        if (st.setlists.isEmpty()) Text("Aucun programme. Un programme est une liste ordonnée de morceaux.",
-            color = Grey, modifier = Modifier.padding(top = 16.dp))
-        LazyColumn {
-            items(st.setlists, key = { it.id }) { sl ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).combinedClickableCompat { nav.go(Screen.SetListDetail(sl.id)) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(sl.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text("${sl.songs.size} morceau" + if (sl.songs.size > 1) "x" else "", color = Grey)
-                }
-                HorizontalDivider(color = LightGrey)
+        HorizontalDivider(color = LightGrey)
+    }
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+        // Published with the library (same on every device, updated with it), then this device's own.
+        if (published.isNotEmpty()) {
+            item { Text("Programmes de la banda", style = MaterialTheme.typography.titleMedium, modifier = Modifier.heightIn(min = 44.dp)) }
+            items(published, key = { "pub:" + it.id }) { ListRow(it) }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Programmes de cet appareil", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Btn("Nouveau programme") { naming = true }
             }
         }
+        if (st.setlists.isEmpty()) item {
+            Text("Aucun programme. Un programme est une liste ordonnée de morceaux.", color = Grey, modifier = Modifier.padding(top = 16.dp))
+        }
+        items(st.setlists, key = { it.id }) { ListRow(it) }
     }
     if (naming) NameDialog("Nouveau programme", "", onDismiss = { naming = false }) { name ->
         val sl = SetList(UUID.randomUUID().toString(), name)

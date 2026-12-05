@@ -75,6 +75,13 @@ data class SongMemory(
 @Serializable
 data class SetList(val id: String, val name: String, val songs: List<String> = emptyList())
 
+/** The set lists published with the library (made in the authoring tool): read-only on the devices. */
+fun publishedSetLists(m: Manifest?): List<SetList> = m?.setlists.orEmpty().map { SetList(it.id, it.name, it.songs) }
+
+/** A set list by id: one of this device's, or one published with the library. */
+fun findSetList(m: Manifest?, st: LocalState, id: String?): SetList? =
+    id?.let { i -> st.setlists.firstOrNull { it.id == i } ?: publishedSetLists(m).firstOrNull { it.id == i } }
+
 /** A PDF the user added as an extra part of a song. Stored in local/<id>.pdf, never synced. */
 @Serializable
 data class LocalPart(

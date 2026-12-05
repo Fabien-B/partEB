@@ -21,7 +21,8 @@ Sources: the Internet server (live library folder, read-only), a phone serving a
   two addresses, the second used when the first does not answer;
   checks with ETag, PDFs verified by sha256 and stored once; ZIP import (offline); sync choices (carnets, my instrument or all,
   B&W or colour) and download on request (part, song, carnet, set list); parts not on the tablet are greyed out.
-- Browsing: carnets, A–Z, search (title or number, accents ignored), set lists (create, add, reorder, rename, delete),
+- Browsing: carnets, A–Z, search (title or number, accents ignored), set lists (create, add, reorder, rename, delete;
+  the ones published with the library are read-only and can be copied),
   songs already played.
 - Part choice: the spec's resolution order (`model/Resolve.kt`, unit-tested), questions when ambiguous, hint about other voices.
 - Viewer: Android PdfRenderer, pages rendered once at screen size (about 60 ms on the Go 7) and the next one in advance;

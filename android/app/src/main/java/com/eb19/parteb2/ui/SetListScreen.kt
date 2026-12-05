@@ -51,8 +51,10 @@ import androidx.compose.ui.unit.dp
 import com.eb19.parteb2.data.Library
 import com.eb19.parteb2.model.Manifest
 import com.eb19.parteb2.model.SetList
+import java.util.UUID
 import com.eb19.parteb2.model.Song
 import com.eb19.parteb2.model.normalize
+import com.eb19.parteb2.model.findSetList
 import com.eb19.parteb2.model.partsOfSong
 
 @Composable
@@ -61,7 +63,9 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     val st by lib.state.collectAsState()
     val downloaded by lib.downloaded.collectAsState()
     val m = manifest ?: return
-    val sl = st.setlists.firstOrNull { it.id == id } ?: run { nav.back(); return }
+    val sl = findSetList(m, st, id) ?: run { nav.back(); return }
+    // Published with the library: read-only here; "Copier" makes an editable copy on this device.
+    val published = st.setlists.none { it.id == id }
     // Drag to reorder: the song being dragged by its handle, how far it is from its slot, and the order while dragging.
     var dragId by remember { mutableStateOf<String?>(null) }
     var dragDy by remember { mutableFloatStateOf(0f) }
@@ -85,7 +89,17 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${songs.size} morceau" + if (songs.size > 1) "x" else "", color = Grey)
         }
-        WrapRow(Modifier.padding(horizontal = 16.dp)) {
+        if (published) Text("Programme de la banda, mis à jour avec la bibliothèque. Pour le modifier : « Copier ».",
+            color = Grey, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+        if (published) WrapRow(Modifier.padding(horizontal = 16.dp)) {
+            Btn(if (compact) "Télécharger" else "Télécharger ma partie") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
+            Spacer(Modifier.width(8.dp))
+            Btn(if (compact) "Copier" else "Copier dans mes programmes") {
+                val copy = SetList(UUID.randomUUID().toString(), sl.name, sl.songs)
+                lib.update { s -> s.copy(setlists = s.setlists + copy) }
+                nav.replace(Screen.SetListDetail(copy.id))
+            }
+        } else WrapRow(Modifier.padding(horizontal = 16.dp)) {
             Btn(if (compact) "Ajouter…" else "Ajouter des morceaux") { adding = true }
             Spacer(Modifier.width(8.dp))
             Btn(if (compact) "Télécharger" else "Télécharger ma partie") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
@@ -154,7 +168,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
                 ) {
                     SongRow(m, s, st, playable(s, st, downloaded), showCarnet = true,
                         onClick = { nav.go(Screen.Viewer(s.id, sl.id)) }, onLong = { menuSong = s }) {
-                        Text("≡", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                        if (!published) Text("≡", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                             modifier = Modifier.pointerInput(sid) {
                                 detectDragGestures(
                                     onDragStart = { dragId = sid; dragDy = 0f },
@@ -174,7 +188,7 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
     }, onDismiss = { adding = false })
     menuSong?.let { s ->
         SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id, sl.id)) }, onDismiss = { menuSong = null }, extra = buildList {
-            add("Retirer du programme" to { save { it.copy(songs = it.songs - s.id) } })
+            if (!published) add("Retirer du programme" to { save { it.copy(songs = it.songs - s.id) } })
         }, songSettings = false)
     }
 }

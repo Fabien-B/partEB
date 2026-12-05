@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.eb19.parteb2.data.Library
+import com.eb19.parteb2.model.findSetList
 import com.eb19.parteb2.model.PartChoice
 import com.eb19.parteb2.model.Resolution
 import com.eb19.parteb2.model.SongMemory
@@ -177,7 +178,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
         choice = x
         hint = ""
     }
-    val setList = screen.setListId?.let { id -> st.setlists.firstOrNull { it.id == id } }
+    val setList = findSetList(lib.manifest.value, st, screen.setListId)
     val pos = setList?.songs?.indexOf(song.id) ?: -1
 
     Box(Modifier.fillMaxSize().background(Color.White).onSizeChanged { ps.box = it }) {
@@ -247,7 +248,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                 }
                 // Back to the song the session is on (sent by a chef, possibly this one).
                 session?.takeIf { it.song != song.id && m.song(it.song) != null }?.let { x ->
-                    Btn("↩ Session") { nav.replace(Screen.Viewer(x.song, x.list?.takeIf { id -> st.setlists.any { it.id == id } })) }
+                    Btn("↩ Session") { nav.replace(Screen.Viewer(x.song, x.list?.takeIf { findSetList(m, st, it) != null })) }
                 }
                 Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
                 Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }

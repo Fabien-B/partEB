@@ -25,7 +25,7 @@ A part is identified by song, instrument, voice and version; carnets and set lis
 | Version | Black & white (default) or colour. Kept as an open list so other versions can be added later. |
 | Part | One PDF for one song × instrument × voice × version. |
 
-Set lists are created locally on each tablet. A chef can optionally send a set list to every tablet in the LAN group, where it is saved as a local copy.
+Set lists are created locally on each tablet. A chef can optionally send a set list to every tablet in the LAN group, where it is saved as a local copy. Set lists can also be published with the library (made in the authoring tool): every device gets them with the update, read-only, and can copy one to make an editable local set list.
 
 ## Preferences and part selection
 
