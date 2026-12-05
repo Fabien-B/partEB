@@ -1,5 +1,7 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.foundation.layout.FlowRow
+import com.eb19.parteb2.model.LocalPart
 import android.app.Activity
 import android.graphics.Bitmap
 import android.view.KeyEvent
@@ -83,6 +85,8 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
     var choice by remember(song.id) { mutableStateOf<PartChoice?>(null) }
     var asking by remember(song.id) { mutableStateOf<Resolution?>(null) }
     var picking by remember(song.id) { mutableStateOf(false) }
+    // Local voice waiting for the confirmation of its removal.
+    var deleting by remember(song.id) { mutableStateOf<LocalPart?>(null) }
     var hint by remember(song.id) { mutableStateOf("") }
     var bars by remember { mutableStateOf(false) }
     var resolveTick by remember { mutableIntStateOf(0) }
@@ -252,7 +256,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                 }
                 Btn("↻ Tourner") { saveMemory((rotation + 1) % 4, zoom) }
                 Btn("Réinit.") { lib.forgetSong(song.id); ps.attach(doc, 1f); resolveTick++ }
-                if (c?.local != null) Btn(if (compact) "Suppr. locale" else "Suppr. voix locale") { lib.removeLocalPart(c.local); resolveTick++ }
+                if (c?.local != null) Btn(if (compact) "Suppr. locale" else "Suppr. voix locale") { deleting = c.local }
             }
             // Top bar: song, part, actions (on a narrow screen the actions go on a second line)
             Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.White).border(BorderStroke(1.dp, Color.Black))) {
@@ -264,13 +268,17 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                             fontWeight = FontWeight.Bold, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
                         Text(c?.let { partLabel(it) } ?: "", style = MaterialTheme.typography.bodySmall)
                     }
-                    if (!compact) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The actions wrap to a second line rather than going off the screen (the title keeps a third).
+                    if (!compact) FlowRow(Modifier.weight(2f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically) {
                         pageText(); actions()
                     }
                 }
-                if (compact) Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    pageText(); Spacer(Modifier.weight(1f)); actions()
+                if (compact) FlowRow(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    pageText(); actions()
                 }
             }
             // Bottom bar: the parts of my instrument, all parts, set list navigation
@@ -335,7 +343,14 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
         else -> {}
     }
     if (picking) PartsDialog("Parties de « ${song.title} »", choices, c, ::available,
-        onPick = { select(it); picking = false }, onDismiss = { picking = false })
+        onPick = { select(it); picking = false }, onDismiss = { picking = false }, onDelete = { deleting = it })
+    deleting?.let { l ->
+        ConfirmDialog("Supprimer la voix locale ?",
+            "« ${l.instrument}${if (l.voice.isNotEmpty()) " · ${voiceLabel(l.voice)}" else ""} » de « ${song.title} » sera supprimée de cet appareil.",
+            "Supprimer",
+            onOk = { lib.removeLocalPart(l); if (choice?.local?.id == l.id) resolveTick++ },
+            onDismiss = { deleting = null })
+    }
 }
 
 /** Every part of a song as badges on two columns, read down the first column, then the second. */
@@ -343,6 +358,8 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
 private fun PartsDialog(
     title: String, choices: List<PartChoice>, current: PartChoice?, available: (PartChoice) -> Boolean,
     onPick: (PartChoice) -> Unit, onDismiss: () -> Unit, message: String = "",
+    /** Removes a local voice (it gets a "Supprimer" button); null: no removal here. */
+    onDelete: ((LocalPart) -> Unit)? = null,
 ) {
     androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
@@ -359,16 +376,16 @@ private fun PartsDialog(
             val half = (choices.size + 1) / 2
             if (LocalCompact.current) androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 items(choices) { x ->
-                    PartBadge(x, x.key == current?.key, available(x), Modifier.fillMaxWidth().padding(vertical = 4.dp)) { onPick(x) }
+                    PartBadge(x, x.key == current?.key, available(x), Modifier.fillMaxWidth().padding(vertical = 4.dp), onDelete) { onPick(x) }
                 }
             } else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 12.dp)) {
                 items(half) { i ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Row first: an instrument's voices read left to right, then the next line.
                         val l = choices[2 * i]
-                        PartBadge(l, l.key == current?.key, available(l), Modifier.weight(1f)) { onPick(l) }
+                        PartBadge(l, l.key == current?.key, available(l), Modifier.weight(1f), onDelete) { onPick(l) }
                         val r = choices.getOrNull(2 * i + 1)
-                        if (r != null) PartBadge(r, r.key == current?.key, available(r), Modifier.weight(1f)) { onPick(r) }
+                        if (r != null) PartBadge(r, r.key == current?.key, available(r), Modifier.weight(1f), onDelete) { onPick(r) }
                         else Spacer(Modifier.weight(1f))
                     }
                 }
@@ -378,7 +395,8 @@ private fun PartsDialog(
 }
 
 @Composable
-private fun PartBadge(x: PartChoice, current: Boolean, available: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun PartBadge(x: PartChoice, current: Boolean, available: Boolean, modifier: Modifier,
+                      onDelete: ((LocalPart) -> Unit)?, onClick: () -> Unit) {
     val color = if (available) Color.Black else Grey
     Row(
         modifier.heightIn(min = 60.dp)
@@ -393,6 +411,7 @@ private fun PartBadge(x: PartChoice, current: Boolean, available: Boolean, modif
             Text(v, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!available) Text("à télécharger", color = Grey, style = MaterialTheme.typography.bodySmall)
+        if (x.local != null && onDelete != null) Btn("Supprimer") { onDelete(x.local) }
     }
 }
 
