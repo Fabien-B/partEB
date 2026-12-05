@@ -12,3 +12,6 @@ captures/
 
 # Library exports (band data, large)
 *.zip
+
+# APKs to hand out (attached to GitHub releases)
+/dist/
