@@ -1,5 +1,8 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.platform.LocalConfiguration
@@ -185,4 +188,12 @@ fun ConfirmDialog(title: String, text: String, ok: String, onOk: () -> Unit, onD
 @Composable
 fun Centered(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { content() }
+}
+
+/** The library plus this device's local songs, as the screens show it. */
+@Composable
+fun shownManifest(lib: com.eb19.parteb2.data.Library): com.eb19.parteb2.model.Manifest? {
+    val manifest by lib.manifest.collectAsState()
+    val st by lib.state.collectAsState()
+    return remember(manifest, st.localSongs) { com.eb19.parteb2.model.withLocalSongs(manifest, st.localSongs) }
 }

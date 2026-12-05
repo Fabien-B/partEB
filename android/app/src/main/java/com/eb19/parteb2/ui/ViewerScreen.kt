@@ -1,5 +1,6 @@
 package com.eb19.parteb2.ui
 
+import com.eb19.parteb2.model.isLocal
 import androidx.compose.foundation.layout.FlowRow
 import com.eb19.parteb2.model.LocalPart
 import android.app.Activity
@@ -75,7 +76,7 @@ private val PREV_KEYS = setOf(KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_DPAD_LE
 
 @Composable
 fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
-    val manifest by lib.manifest.collectAsState()
+    val manifest = shownManifest(lib)
     val st by lib.state.collectAsState()
     val downloaded by lib.downloaded.collectAsState()
     val status by lib.sync.status.collectAsState()
@@ -182,7 +183,7 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
         choice = x
         hint = ""
     }
-    val setList = findSetList(lib.manifest.value, st, screen.setListId)
+    val setList = findSetList(m, st, screen.setListId)
     val pos = setList?.songs?.indexOf(song.id) ?: -1
 
     Box(Modifier.fillMaxSize().background(Color.White).onSizeChanged { ps.box = it }) {
@@ -243,7 +244,8 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
                 doc?.takeIf { it.pageCount > 1 }?.let { Text("page ${page + 1}/${it.pageCount}", modifier = Modifier.padding(end = 10.dp)) }
             }
             val actions: @Composable () -> Unit = {
-                if (st.chef) {
+                // A local song is on this device only: nothing to send.
+                if (st.chef && !song.isLocal) {
                     // Who has received the song this chef sent last (if it is this one).
                     sending?.takeIf { it.what == "song" && session?.mid == it.mid && session?.song == song.id }?.let { x ->
                         Text("reçu ${x.acked.size}/${x.targets.size}", color = if (x.complete) Color.Black else Grey)

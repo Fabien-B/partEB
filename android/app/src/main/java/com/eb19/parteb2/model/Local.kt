@@ -12,6 +12,8 @@ data class LocalState(
     val memory: Map<String, SongMemory> = emptyMap(),
     val setlists: List<SetList> = emptyList(),
     val localParts: List<LocalPart> = emptyList(),
+    /** Songs added on this device (not in the library); their PDFs are local parts. */
+    val localSongs: List<LocalSong> = emptyList(),
     /** Songs already played, shown in the lists until reset. */
     val played: Set<String> = emptySet(),
     val lastCheck: String = "",
@@ -109,6 +111,20 @@ fun publishedSetLists(m: Manifest?): List<SetList> = m?.setlists.orEmpty().map {
 /** A set list by id: one of this device's, or one published with the library. */
 fun findSetList(m: Manifest?, st: LocalState, id: String?): SetList? =
     id?.let { i -> st.setlists.firstOrNull { it.id == i } ?: publishedSetLists(m).firstOrNull { it.id == i } }
+
+/** A song added on this device, outside the library. Its parts are [LocalPart]s with its id. */
+@Serializable
+data class LocalSong(val id: String, val title: String)
+
+/** Ids of local songs start with this, so they never meet a library song id. */
+const val LOCAL_SONG = "local-"
+
+val Song.isLocal get() = id.startsWith(LOCAL_SONG)
+
+/** The library with this device's local songs added (no carnet, no official part). */
+fun withLocalSongs(m: Manifest?, songs: List<LocalSong>): Manifest? =
+    if (m == null || songs.isEmpty()) m
+    else m.copy(songs = m.songs + songs.map { Song(it.id, it.title, carnet = null, no = null, inCarnets = false) })
 
 /** A PDF the user added as an extra part of a song. Stored in local/<id>.pdf, never synced. */
 @Serializable

@@ -1,5 +1,8 @@
 package com.eb19.parteb2.data
 
+import com.eb19.parteb2.model.withLocalSongs
+import com.eb19.parteb2.model.LOCAL_SONG
+import com.eb19.parteb2.model.LocalSong
 import android.content.Context
 import android.net.Uri
 import com.eb19.parteb2.model.LocalPart
@@ -132,6 +135,33 @@ class Library(private val ctx: Context) {
     fun removeLocalPart(l: LocalPart) {
         localFile(l).delete()
         update { st -> st.copy(localParts = st.localParts.filter { it.id != l.id }) }
+    }
+
+    // ---------------------------------------------------------------- local songs
+
+    /** A new song on this device only, with [uri] as its first part. Returns its id. */
+    fun addLocalSong(uri: Uri, title: String, instrument: String, voice: String): String {
+        val s = LocalSong(LOCAL_SONG + UUID.randomUUID().toString(), title.trim())
+        addLocalPart(uri, s.id, instrument, voice)
+        update { it.copy(localSongs = it.localSongs + s) }
+        return s.id
+    }
+
+    fun renameLocalSong(id: String, title: String) =
+        update { st -> st.copy(localSongs = st.localSongs.map { if (it.id == id) it.copy(title = title.trim()) else it }) }
+
+    /** Removes a local song, its PDFs, and its place in this device's set lists. */
+    fun removeLocalSong(id: String) {
+        _state.value.localParts.filter { it.songId == id }.forEach { localFile(it).delete() }
+        update { st ->
+            st.copy(
+                localSongs = st.localSongs.filter { it.id != id },
+                localParts = st.localParts.filter { it.songId != id },
+                setlists = st.setlists.map { sl -> sl.copy(songs = sl.songs - id) },
+                memory = st.memory - id,
+                played = st.played - id,
+            )
+        }
     }
 
     // ---------------------------------------------------------------- per song memory and played songs

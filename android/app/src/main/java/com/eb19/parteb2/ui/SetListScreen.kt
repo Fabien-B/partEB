@@ -76,7 +76,7 @@ import com.eb19.parteb2.model.partsOfSong
 
 @Composable
 fun SetListScreen(lib: Library, nav: Nav, id: String) {
-    val manifest by lib.manifest.collectAsState()
+    val manifest = shownManifest(lib)
     val st by lib.state.collectAsState()
     val downloaded by lib.downloaded.collectAsState()
     val m = manifest ?: return
@@ -106,7 +106,9 @@ fun SetListScreen(lib: Library, nav: Nav, id: String) {
             Spacer(Modifier.width(16.dp))
             Text(sl.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${songs.size} morceau" + if (songs.size > 1) "x" else "", color = Grey)
+            // Songs this device does not have (another device's local songs, in a set list it sent) are left out.
+            val absent = sl.songs.size - songs.size
+            Text("${songs.size} morceau" + (if (songs.size > 1) "x" else "") + (if (absent > 0) " (+$absent absent${if (absent > 1) "s" else ""})" else ""), color = Grey)
             // Total time, as on the set list badges: songs alone / with the time between songs.
             if (songs.isNotEmpty()) {
                 val t = setTime(m, sl.songs)
@@ -328,7 +330,7 @@ private fun PickBadge(m: Manifest, s: Song, inList: Boolean, showCarnet: Boolean
         Column(Modifier.weight(1f)) {
             Text(s.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 fontWeight = if (inList) FontWeight.Bold else FontWeight.Normal)
-            val sub = listOfNotNull(if (showCarnet) m.carnet(s.carnet)?.name else null, if (!s.inCarnets) "hors carnets" else null).joinToString(" · ")
+            val sub = listOfNotNull(if (showCarnet) m.carnet(s.carnet)?.name else null, songNote(s)).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = Grey, style = MaterialTheme.typography.bodySmall)
         }
     }

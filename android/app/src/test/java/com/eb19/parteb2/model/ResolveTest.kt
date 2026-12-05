@@ -120,6 +120,22 @@ class ResolveTest {
         assertEquals(setOf("d.pdf", "l.pdf"), onlyOutside.toSet())
     }
 
+    @Test fun localSongOpensItsOnlyPart() {
+        val ls = LocalSong(LOCAL_SONG + "x", "Mon morceau")
+        val mm = withLocalSongs(m, listOf(ls))!!
+        val song = mm.song(ls.id)!!
+        assertTrue(song.isLocal && !song.inCarnets && song.parts.isEmpty())
+        // Its only part is for another instrument: opened anyway, no question.
+        val other = LocalPart("p", ls.id, "Flute", "")
+        assertEquals("local:p", open(resolvePart(mm, song, Prefs(instrument = "Trompette"), null, listOf(other))).key)
+        // Several parts: the one for my instrument.
+        val mine = LocalPart("q", ls.id, "Trompette", "2")
+        assertEquals("local:q", open(resolvePart(mm, song, Prefs(instrument = "Trompette"), null, listOf(other, mine))).key)
+        // Not synced, never.
+        assertTrue(partsToSync(mm, Prefs(instrument = "Trompette"), SyncChoices(outsideCarnets = true)).none { it.path.contains("local") })
+        assertEquals(m, withLocalSongs(m, emptyList()))
+    }
+
     @Test fun normalizeStripsAccents() {
         assertEquals("flute a bec", normalize("Flûte à bec!"))
     }

@@ -1,5 +1,8 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import com.eb19.parteb2.model.isLocal
 import com.eb19.parteb2.model.formatDuration
 import com.eb19.parteb2.model.setTime
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,7 +107,7 @@ private enum class Tab(val label: String) { Carnets("Carnets"), Az("A – Z"), L
 
 @Composable
 fun HomeScreen(lib: Library, nav: Nav) {
-    val manifest by lib.manifest.collectAsState()
+    val manifest = shownManifest(lib)
     val state by lib.state.collectAsState()
     val downloaded by lib.downloaded.collectAsState()
     val status by lib.sync.status.collectAsState()
@@ -113,6 +116,8 @@ fun HomeScreen(lib: Library, nav: Nav) {
     var tab by rememberSaveable { mutableStateOf(Tab.Carnets) }
     var query by rememberSaveable { mutableStateOf("") }
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    // Adding a local song: the title to start from (null: not adding).
+    var addingLocal by remember { mutableStateOf<String?>(null) }
     val m = manifest ?: return
 
     val compact = LocalCompact.current
@@ -195,10 +200,20 @@ fun HomeScreen(lib: Library, nav: Nav) {
         when (tab) {
             Tab.Lists -> SetListsTab(lib, nav, state, m)
             else -> SongList(lib, m, state, downloaded, tab == Tab.Carnets, query,
-                onOpen = { nav.go(Screen.Viewer(it.id)) }, onMenu = { menuSong = it })
+                onOpen = { nav.go(Screen.Viewer(it.id)) }, onMenu = { menuSong = it }, onAddLocal = { addingLocal = it })
         }
     }
     menuSong?.let { s -> SongMenu(lib, m, s, onOpen = { nav.go(Screen.Viewer(s.id)) }, onDismiss = { menuSong = null }) }
+    addingLocal?.let { title ->
+        AddLocalSong(lib, m, title, onDismiss = { addingLocal = null }) { id -> addingLocal = null; query = ""; nav.go(Screen.Viewer(id)) }
+    }
+}
+
+/** "hors carnets" or "morceau local" under a song's title, or null. */
+fun songNote(s: Song): String? = when {
+    s.isLocal -> "morceau local"
+    !s.inCarnets -> "hors carnets"
+    else -> null
 }
 
 /** A song can be played here if a part for my instrument (or a local voice) is on the tablet. */
@@ -211,7 +226,7 @@ fun playable(s: Song, st: LocalState, downloaded: Set<String>): Boolean {
 @Composable
 private fun SongList(
     lib: Library, m: Manifest, st: LocalState, downloaded: Set<String>, byCarnet: Boolean, query: String,
-    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
+    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit, onAddLocal: (String) -> Unit,
 ) {
     val q = normalize(query)
     val avail: (Song) -> Boolean = { playable(it, st, downloaded) }
@@ -224,10 +239,15 @@ private fun SongList(
                         normalize("${m.carnet(s.carnet)?.name ?: ""} ${s.no ?: ""}").contains(q)
                 }.sortedWith(carnetOrder(m))
             }
-            if (found.isEmpty()) Centered { Text("Aucun morceau pour « $query »", color = Grey) }
+            if (found.isEmpty()) Centered {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Aucun morceau pour « $query »", color = Grey)
+                    Btn("Ajouter un morceau local…") { onAddLocal(query.trim()) }
+                }
+            }
             else BadgeColumns(m, found, st, avail, showCarnet = true, onOpen, onMenu)
         }
-        byCarnet -> CarnetTabs(lib, m, st, avail, onOpen, onMenu)
+        byCarnet -> CarnetTabs(lib, m, st, avail, onOpen, onMenu, onAddLocal)
         else -> {
             val songs = remember(m) { m.songs.sortedBy { normalize(it.title) } }
             BadgeColumns(m, songs, st, avail, showCarnet = true, onOpen, onMenu, rowFirst = true)
@@ -239,7 +259,7 @@ private fun SongList(
 @Composable
 private fun CarnetTabs(
     lib: Library, m: Manifest, st: LocalState, avail: (Song) -> Boolean,
-    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit,
+    onOpen: (Song) -> Unit, onMenu: (Song) -> Unit, onAddLocal: (String) -> Unit,
 ) {
     val groups = remember(m) { carnetGroups(m) }
     var selected by rememberSaveable { mutableStateOf(groups.firstOrNull()?.first ?: "") }
@@ -251,7 +271,12 @@ private fun CarnetTabs(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (LocalCompact.current) "$have/${songs.size} disponibles" else "$have/${songs.size} disponibles pour ${st.prefs.instrument}",
                 color = Grey, modifier = Modifier.weight(1f))
-            if (have < songs.size) Btn("Télécharger le carnet") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
+            if (have < songs.size && current.first != LOCAL) Btn("Télécharger le carnet") { lib.sync.enqueue(songs.flatMap { partsOfSong(m, it, st.prefs, false) }) }
+            // Rare: a song the library does not have, on this device only.
+            if (current.first == OTHER || current.first == LOCAL) {
+                Spacer(Modifier.width(8.dp))
+                Btn("Ajouter un morceau local…") { onAddLocal("") }
+            }
         }
         // A new carnet starts at the top.
         androidx.compose.runtime.key(current.first) {
@@ -261,13 +286,18 @@ private fun CarnetTabs(
 }
 
 private const val OTHER = "?other"
+private const val LOCAL = "?local"
 
-/** (id, name, songs in number order) per carnet, then "Hors carnets". Empty carnets are left out. */
+/** (id, name, songs in number order) per carnet, then "Hors carnets", then this device's own songs. Empty groups are left out. */
 fun carnetGroups(m: Manifest): List<Triple<String, String, List<Song>>> {
     val g = m.carnets.map { c -> Triple(c.id, c.name, m.songs.filter { it.carnet == c.id && it.inCarnets }.sortedWith(carnetOrder(m))) }
         .filter { it.third.isNotEmpty() }
-    val other = m.songs.filter { !it.inCarnets || m.carnet(it.carnet) == null }.sortedWith(carnetOrder(m))
-    return if (other.isNotEmpty()) g + Triple(OTHER, "Hors carnets", other) else g
+    val other = m.songs.filter { !it.isLocal && (!it.inCarnets || m.carnet(it.carnet) == null) }.sortedWith(carnetOrder(m))
+    val local = m.songs.filter { it.isLocal }.sortedBy { normalize(it.title) }
+    return g + listOfNotNull(
+        Triple(OTHER, "Hors carnets", other).takeIf { other.isNotEmpty() },
+        Triple(LOCAL, "Morceaux locaux", local).takeIf { local.isNotEmpty() },
+    )
 }
 
 /** A row of carnet tabs, as on the home screen. [selected] null: none highlighted (e.g. while searching). */
@@ -343,7 +373,7 @@ fun SongBadge(
             Text(s.title, color = color, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(
                 if (showCarnet) m.carnet(s.carnet)?.name else null,
-                if (!s.inCarnets) "hors carnets" else null,
+                songNote(s),
             ).joinToString(" · ")
             if (sub.isNotEmpty()) Text(sub, color = Grey, style = MaterialTheme.typography.bodySmall)
         }
@@ -371,7 +401,7 @@ fun SongRow(
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         val compact = LocalCompact.current
         if (showCarnet && !compact) Text(m.carnet(s.carnet)?.name ?: "", color = Grey, modifier = Modifier.padding(horizontal = 8.dp))
-        if (!s.inCarnets) Text("hors carnets", color = Grey, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp))
+        songNote(s)?.let { n -> Text(n, color = Grey, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp)) }
         if (s.id in st.played) Text(if (compact) "✓" else "✓ joué", fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp))
         trailing()
         Text("⋮", modifier = Modifier.combinedClickable(onClick = onLong).padding(horizontal = 12.dp, vertical = 12.dp),
@@ -454,24 +484,36 @@ fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: 
     var newList by remember { mutableStateOf(false) }
     var localUri by remember { mutableStateOf<Uri?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val pickPdf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) localUri = uri }
 
     val actions = buildList<Pair<String, () -> Unit>> {
         add("Ouvrir" to { onOpen(); onDismiss() })
         extra.forEach { (label, f) -> add(label to { f(); onDismiss() }) }
-        add("Télécharger ma partie" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, false)); onDismiss() })
-        add("Télécharger toutes les parties" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, true)); onDismiss() })
+        if (!s.isLocal) {
+            add("Télécharger ma partie" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, false)); onDismiss() })
+            add("Télécharger toutes les parties" to { lib.sync.enqueue(partsOfSong(m, s, st.prefs, true)); onDismiss() })
+        }
         add("Ajouter à un programme…" to { pickList = true })
         if (songSettings) {
             add("Ajouter une voix locale (mon PDF)…" to { pickPdf.launch(arrayOf("application/pdf")) })
             add("Réinitialiser partie, rotation et zoom" to { confirmReset = true })
         }
         if (s.id in st.played) add("Retirer des morceaux joués" to { lib.update { it.copy(played = it.played - s.id) }; onDismiss() })
+        if (s.isLocal && songSettings) {
+            add("Renommer…" to { renaming = true })
+            add("Supprimer le morceau" to { deleting = true })
+        }
     }
-    if (!pickList && !newList && localUri == null && !confirmReset) {
+    if (!pickList && !newList && localUri == null && !confirmReset && !renaming && !deleting) {
         ChoiceDialog(s.title, actions, label = { it.first }, onPick = { it.second() }, onDismiss = onDismiss,
-            message = listOfNotNull(m.carnet(s.carnet)?.name?.let { "$it ${s.no ?: ""}" }, if (!s.inCarnets) "hors carnets" else null).joinToString(" · "))
+            message = listOfNotNull(m.carnet(s.carnet)?.name?.let { "$it ${s.no ?: ""}" }, songNote(s)).joinToString(" · "))
     }
+    if (renaming) NameDialog("Renommer « ${s.title} »", s.title, onDismiss = onDismiss) { lib.renameLocalSong(s.id, it) }
+    if (deleting) ConfirmDialog("Supprimer « ${s.title} » ?",
+        "Ce morceau local et ses PDF seront supprimés de cet appareil, et retirés de vos programmes.", "Supprimer",
+        onOk = { lib.removeLocalSong(s.id) }, onDismiss = onDismiss)
     if (pickList) {
         val options = st.setlists + SetList("", "＋ Nouveau programme")
         ChoiceDialog("Ajouter « ${s.title} » à", options, label = { it.name + if (s.id in it.songs) "  (déjà dedans)" else "" },
@@ -494,10 +536,13 @@ fun SongMenu(lib: Library, m: Manifest, s: Song, onOpen: () -> Unit, onDismiss: 
 
 /** After picking a PDF: which instrument and which voice name it is. */
 @Composable
-fun LocalVoiceDialog(lib: Library, m: Manifest, s: Song, uri: Uri, onDismiss: () -> Unit) {
+fun LocalVoiceDialog(lib: Library, m: Manifest, s: Song?, uri: Uri, onDismiss: () -> Unit,
+                     initialTitle: String = "", onAdded: (String) -> Unit = {}) {
+    // s == null: a new local song, with its title; its voice name is optional.
     val st by lib.state.collectAsState()
     var instrument by remember { mutableStateOf(st.prefs.instrument) }
     var voice by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf(initialTitle) }
     var choosing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     if (choosing) {
@@ -508,25 +553,49 @@ fun LocalVoiceDialog(lib: Library, m: Manifest, s: Song, uri: Uri, onDismiss: ()
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = DialogBorder,
-        title = { Text("Voix locale pour « ${s.title} »") },
+        title = { Text(if (s == null) "Morceau local" else "Voix locale pour « ${s.title} »") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Ce PDF reste sur cet appareil, à côté des parties officielles, sans les remplacer.")
+                if (s == null) {
+                    Text("Un morceau qui n’est pas dans la bibliothèque, sur cet appareil seulement.")
+                    OutlinedTextField(title, { title = it }, singleLine = true, label = { Text("Titre") }, modifier = Modifier.fillMaxWidth())
+                } else Text("Ce PDF reste sur cet appareil, à côté des parties officielles, sans les remplacer.")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Instrument : ", modifier = Modifier.width(110.dp))
                     Btn(instrument.ifEmpty { "Choisir…" }) { choosing = true }
                 }
-                OutlinedTextField(voice, { voice = it }, singleLine = true, label = { Text("Nom de la voix (ex. « 2e, mon arrangement »)") },
+                OutlinedTextField(voice, { voice = it }, singleLine = true,
+                    label = { Text(if (s == null) "Voix (facultatif, ex. « 2e »)" else "Nom de la voix (ex. « 2e, mon arrangement »)") },
                     modifier = Modifier.fillMaxWidth())
                 if (error.isNotEmpty()) Text(error, fontWeight = FontWeight.Bold)
             }
         },
         confirmButton = {
-            TextButton(enabled = instrument.isNotEmpty() && voice.isNotBlank(), onClick = {
-                runCatching { lib.addLocalPart(uri, s.id, instrument, voice) }
-                    .onSuccess { onDismiss() }.onFailure { error = "Lecture du PDF impossible : ${it.message}" }
+            TextButton(enabled = instrument.isNotEmpty() && (if (s == null) title.isNotBlank() else voice.isNotBlank()), onClick = {
+                runCatching { if (s == null) lib.addLocalSong(uri, title, instrument, voice) else { lib.addLocalPart(uri, s.id, instrument, voice); s.id } }
+                    .onSuccess { onDismiss(); if (s == null) onAdded(it) }.onFailure { error = "Lecture du PDF impossible : ${it.message}" }
             }) { Text("Ajouter", fontWeight = FontWeight.Bold) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
     )
+}
+
+/** Adding a song the library does not have: pick its PDF, then give its title and what part it is. */
+@Composable
+fun AddLocalSong(lib: Library, m: Manifest, title: String, onDismiss: () -> Unit, onAdded: (String) -> Unit) {
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    val ctx = LocalContext.current
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u == null) onDismiss() else uri = u }
+    LaunchedEffect(Unit) { pick.launch(arrayOf("application/pdf")) }
+    uri?.let { u ->
+        // Title: what was searched, else the file name.
+        val initial = title.ifEmpty {
+            runCatching {
+                ctx.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+            }.getOrNull()?.removeSuffix(".pdf")?.removeSuffix(".PDF")?.replace('_', ' ') ?: ""
+        }
+        LocalVoiceDialog(lib, m, null, u, onDismiss = onDismiss, initialTitle = initial, onAdded = onAdded)
+    }
 }

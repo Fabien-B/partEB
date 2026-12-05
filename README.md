@@ -27,7 +27,7 @@ Sources: the Internet server (live library folder, read-only), a phone serving a
 - Part choice: the spec's resolution order (`model/Resolve.kt`, unit-tested), questions when ambiguous, hint about other voices.
 - Viewer: Android PdfRenderer, pages rendered once at screen size (about 60 ms on the Go 7) and the next one in advance;
   tap left/right or keys (pedals, page buttons) to turn; pinch zoom; rotation; per-song memory (part, rotation, zoom)
-  reset when the PDF changes; screen kept on; local voices (own PDF as an extra part).
+  reset when the PDF changes; screen kept on; local voices (own PDF as an extra part); local songs (not in the library, on this device only: added from a search with no result or the "Hors carnets" / "Morceaux locaux" tabs; never sent to the group).
 - LAN group (`model/Group.kt`, unit-tested; `data/GroupLink.kt`): JSON over UDP on port 47319, no server and no
   connection; runs only while the app is in front. Messages to everyone are broadcast and also sent directly to each
   known device (Wi-Fi broadcasts get lost). Devices list (chefs first, connected / reconnexion / en veille); a chef

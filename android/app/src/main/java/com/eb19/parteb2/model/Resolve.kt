@@ -74,8 +74,14 @@ fun resolvePart(
         }
     }
     val voices = voicesOf(song, prefs.instrument)
-    // 4. No part at all for this instrument: the user chooses.
-    if (voices.isEmpty()) return Resolution.AskInstrument
+    // 4. No official part for this instrument: a local voice for it (or the only part of a local song), else the user chooses.
+    if (voices.isEmpty()) {
+        val locals = localParts.filter { it.songId == song.id }
+        val local = locals.firstOrNull { it.instrument == prefs.instrument }
+            ?: locals.singleOrNull()?.takeIf { song.parts.isEmpty() }
+        if (local != null) return Resolution.Open(PartChoice(localKey(local), local.instrument, local.voice, local = local), false, emptyList())
+        return Resolution.AskInstrument
+    }
     val voice = when {
         prefs.voice == Prefs.VOICE_ASK && voices.size > 1 -> return Resolution.AskVoice(voices)
         prefs.voice == Prefs.VOICE_ASK -> voices[0]
