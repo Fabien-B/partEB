@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Black & white icon (e-ink screens): V1's drawing in black, filling 85% of the visible area, 4 thicker staff lines (tools/make_icons.py) -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_bw_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_bw_foreground"/>
+</adaptive-icon>
