@@ -1,5 +1,7 @@
 package com.eb19.parteb2.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
@@ -118,6 +120,20 @@ fun Btn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, bo
         border = BorderStroke(if (bold) 2.dp else 1.dp, if (enabled) Color.Black else Grey),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Black, disabledContentColor = Grey),
     ) { Text(text, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1) }
+}
+
+/** A button showing an icon (same frame as [Btn]); [description] is read by screen readers. */
+@Composable
+fun IconBtn(icon: Int, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 44.dp),
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, if (enabled) Color.Black else Grey),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+    ) {
+        androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), description,
+            tint = if (enabled) Color.Black else Grey, modifier = Modifier.size(26.dp))
+    }
 }
 
 @Composable
