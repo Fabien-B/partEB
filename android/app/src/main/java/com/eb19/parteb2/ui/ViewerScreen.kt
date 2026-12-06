@@ -88,7 +88,6 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
     var picking by remember(song.id) { mutableStateOf(false) }
     // Local voice waiting for the confirmation of its removal.
     var deleting by remember(song.id) { mutableStateOf<LocalPart?>(null) }
-    var hint by remember(song.id) { mutableStateOf("") }
     var bars by remember { mutableStateOf(false) }
     var resolveTick by remember { mutableIntStateOf(0) }
 
@@ -108,16 +107,10 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
             is Resolution.Open -> {
                 choice = r.choice
                 asking = null
-                val others = r.voices.filter { it != r.choice.voice }
-                if (!r.fromMemory && others.isNotEmpty() && r.choice.local == null) {
-                    hint = "${voiceLabel(r.choice.voice).ifEmpty { r.choice.instrument }} · ce morceau a aussi : " +
-                        others.joinToString(", ") { voiceLabel(it) }
-                }
             }
             else -> { choice = null; asking = r }
         }
     }
-    LaunchedEffect(hint) { if (hint.isNotEmpty()) { delay(6000); hint = "" } }
 
     val c = choice
     val mem = st.memory[song.id]
@@ -181,7 +174,6 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
     fun select(x: PartChoice) {
         if (x.part != null && !available(x)) lib.sync.enqueue(listOf(x.part))
         choice = x
-        hint = ""
     }
     val setList = findSetList(m, st, screen.setListId)
     val pos = setList?.songs?.indexOf(song.id) ?: -1
@@ -232,11 +224,6 @@ fun ViewerScreen(lib: Library, nav: Nav, screen: Screen.Viewer) {
             }
         }
 
-        if (hint.isNotEmpty() && !bars) {
-            Text(hint, modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
-                .border(BorderStroke(2.dp, Color.Black), RoundedCornerShape(6.dp)).background(Color.White, RoundedCornerShape(6.dp))
-                .clickable { hint = ""; picking = true }.padding(horizontal = 16.dp, vertical = 10.dp))
-        }
 
         if (bars || (doc == null && c != null && file != null)) {
             val compact = LocalCompact.current

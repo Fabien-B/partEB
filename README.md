@@ -24,7 +24,7 @@ Sources: the Internet server (live library folder, read-only), a phone serving a
 - Browsing: carnets, A–Z, search (title or number, accents ignored), set lists (create, add, reorder, rename, delete;
   the ones published with the library are read-only and can be copied),
   songs already played.
-- Part choice: the spec's resolution order (`model/Resolve.kt`, unit-tested), questions when ambiguous, hint about other voices.
+- Part choice: the spec's resolution order (`model/Resolve.kt`, unit-tested), questions when ambiguous; the other voices are in the bottom bar.
 - Viewer: Android PdfRenderer, pages rendered once at screen size (about 60 ms on the Go 7) and the next one in advance;
   tap left/right or keys (pedals, page buttons) to turn; pinch zoom; rotation; per-song memory (part, rotation, zoom)
   reset when the PDF changes; screen kept on; local voices (own PDF as an extra part); local songs (not in the library, on this device only: added from a search with no result or the "Hors carnets" / "Morceaux locaux" tabs; never sent to the group).
