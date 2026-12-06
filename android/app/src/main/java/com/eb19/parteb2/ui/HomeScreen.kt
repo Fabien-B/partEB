@@ -154,7 +154,8 @@ fun HomeScreen(lib: Library, nav: Nav) {
                 Spacer(Modifier.width(8.dp))
             }
             val others = peers.count { !it.me && it.conn == Conn.Connected }
-            Btn(if (others > 0) "Groupe · $others" else "Groupe", bold = state.chef) { nav.go(Screen.Group) }
+            // Group: icon and the number of other devices connected; bold border when this device is a chef.
+            IconBtn(R.drawable.ic_group, "Groupe", bold = state.chef, text = if (others > 0) "$others" else "") { nav.go(Screen.Group) }
             Spacer(Modifier.width(8.dp))
             IconBtn(R.drawable.ic_refresh, "Mettre à jour", enabled = !status.busy) { lib.sync.checkForUpdate() }
             Spacer(Modifier.width(8.dp))

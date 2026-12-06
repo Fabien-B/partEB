@@ -124,15 +124,17 @@ fun Btn(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, bo
 
 /** A button showing an icon (same frame as [Btn]); [description] is read by screen readers. */
 @Composable
-fun IconBtn(icon: Int, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun IconBtn(icon: Int, description: String, enabled: Boolean = true, bold: Boolean = false, text: String = "", onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick, enabled = enabled, modifier = Modifier.heightIn(min = 44.dp),
         shape = RoundedCornerShape(6.dp),
-        border = BorderStroke(1.dp, if (enabled) Color.Black else Grey),
+        border = BorderStroke(if (bold) 2.dp else 1.dp, if (enabled) Color.Black else Grey),
         contentPadding = PaddingValues(horizontal = 14.dp),
     ) {
         androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), description,
             tint = if (enabled) Color.Black else Grey, modifier = Modifier.size(26.dp))
+        if (text.isNotEmpty()) Text(text, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, maxLines = 1,
+            modifier = Modifier.padding(start = 6.dp))
     }
 }
 
