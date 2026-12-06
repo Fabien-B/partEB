@@ -145,6 +145,13 @@ fun HomeScreen(lib: Library, nav: Nav) {
                     fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal,
                 )
             }
+            // The session song (sent by a chef), one tap away.
+            session?.let { s -> m.song(s.song) }?.let { song ->
+                Btn("↩ Session", bold = true) {
+                    nav.go(Screen.Viewer(song.id, session?.list?.takeIf { findSetList(m, state, it) != null }))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             Btn(if (compact) "Màj" else "Mettre à jour", enabled = !status.busy) { lib.sync.checkForUpdate() }
             Spacer(Modifier.width(8.dp))
             val others = peers.count { !it.me && it.conn == Conn.Connected }
@@ -158,14 +165,6 @@ fun HomeScreen(lib: Library, nav: Nav) {
             fontWeight = if (status.error) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
-        // The session song (sent by a chef), one tap away.
-        session?.let { s ->
-            m.song(s.song)?.let { song ->
-                Banner("Morceau de la session : ${song.title}" + (if (s.fromName.isNotEmpty()) " (par ${s.fromName})" else ""), "Ouvrir") {
-                    nav.go(Screen.Viewer(song.id, s.list?.takeIf { findSetList(m, state, it) != null }))
-                }
-            }
-        }
         // Another device updates from a phone on this Wi-Fi: offer to do the same.
         val relay = peers.firstNotNullOfOrNull { p -> p.relay?.takeIf { !p.me && it !in state.source.urls } }
         if (relay != null) Banner("Bibliothèque disponible sur le réseau local (${java.net.URI(relay).host})", "Utiliser") {
