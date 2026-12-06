@@ -133,12 +133,14 @@ fun HomeScreen(lib: Library, nav: Nav) {
         )
     }
 
+    // The song the session is on (sent by a chef), if this device has it.
+    val sessionSong = session?.let { m.song(it.song) }
     Column(Modifier.fillMaxSize()) {
         // Header: library, sync status, actions
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                // On a phone the buttons need the room; the status line below says it all.
-                if (!compact) Text("PartEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                // On a phone the status line goes below the buttons; the title fits beside the icons, but not with "↩ Session" too.
+                if (!compact || sessionSong == null) Text("PartEB", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                 if (!compact) Text(
                     "Bibliothèque v${m.version} du ${m.date} · ${state.prefs.instrument}" +
                         (if (status.message.isNotEmpty()) " · ${status.message}" else ""),
@@ -147,7 +149,7 @@ fun HomeScreen(lib: Library, nav: Nav) {
                 )
             }
             // The session song (sent by a chef), one tap away.
-            session?.let { s -> m.song(s.song) }?.let { song ->
+            sessionSong?.let { song ->
                 Btn("↩ Session", bold = true) {
                     nav.go(Screen.Viewer(song.id, session?.list?.takeIf { findSetList(m, state, it) != null }))
                 }
